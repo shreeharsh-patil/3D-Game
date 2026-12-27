@@ -52,11 +52,13 @@ body,
 }
 
 .glass-panel {
-  background: var(--surface);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: linear-gradient(155deg, rgba(22, 42, 56, 0.72) 0%, var(--surface) 100%);
+  backdrop-filter: blur(16px) saturate(1.18);
+  -webkit-backdrop-filter: blur(16px) saturate(1.18);
   border: 1px solid var(--border);
-  box-shadow: 0 12px 34px rgba(4, 12, 18, 0.35);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 232, 0.14),
+    0 14px 36px rgba(4, 12, 18, 0.4);
 }
 
 /* Top bar */
@@ -214,7 +216,9 @@ body,
   flex-direction: column;
   justify-content: flex-end;
   padding: 40px 36px;
-  background: linear-gradient(180deg, rgba(8, 22, 31, 0.1) 0%, rgba(8, 22, 31, 0.28) 55%, rgba(8, 22, 31, 0.84) 100%);
+  background:
+    radial-gradient(ellipse 68% 58% at 14% 92%, rgba(7, 19, 28, 0.82) 0%, rgba(7, 19, 28, 0.26) 62%, transparent 100%),
+    linear-gradient(180deg, rgba(6, 17, 26, 0.06) 0%, rgba(6, 17, 26, 0.08) 52%, rgba(6, 17, 26, 0.62) 100%);
   pointer-events: none;
 }
 
@@ -228,17 +232,18 @@ body,
   font-size: clamp(42px, 6.2vw, 72px);
   font-weight: 800;
   line-height: 0.96;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   margin-bottom: 12px;
-  text-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+  text-shadow: 0 10px 32px rgba(0, 0, 0, 0.52);
 }
 
 .hero-sub {
   font-size: 16px;
   line-height: 1.5;
-  color: rgba(247, 243, 235, 0.88);
+  color: rgba(247, 243, 235, 0.92);
   margin-bottom: 22px;
   max-width: 480px;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
 }
 
 .hero-actions {
@@ -356,6 +361,7 @@ body,
   font-weight: 600;
   background: var(--surface-strong);
   border: 1px solid rgba(20, 184, 166, 0.45);
+  box-shadow: 0 10px 28px rgba(4, 12, 18, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   color: var(--text-main);
   pointer-events: none;
 }
@@ -382,10 +388,12 @@ body,
 
 .speed-val {
   font-family: var(--font-display);
-  font-size: 38px;
+  font-size: 40px;
   font-weight: 800;
-  line-height: 1;
+  line-height: 0.96;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 14px rgba(20, 184, 166, 0.25);
 }
 
 .speed-unit {

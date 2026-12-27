@@ -3,7 +3,7 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "rewrites": [
-    { "source": "/((?!data/|models/|draco/|workers/|assets/|api/).*)", "destination": "/index.html" }
+    { "source": "/((?!data/|models/|draco/|workers/|textures/|assets/|api/).*)", "destination": "/index.html" }
   ],
   "headers": [
     {
@@ -29,6 +29,12 @@
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=604800, immutable" },
         { "key": "Content-Type", "value": "text/javascript; charset=utf-8" }
+      ]
+    },
+    {
+      "source": "/textures/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=604800, immutable" }
       ]
     }
   ]

@@ -42,6 +42,7 @@ import {
   Trophy,
   Play,
   Layers,
+  Rotate3d,
 } from 'lucide-react';
 import { GoaRealEngine } from './game/GoaRealEngine';
 import { Minimap } from './components/Minimap';
@@ -665,6 +666,14 @@ export function App() {
                   title="Cycle camera (C)"
                 >
                   <Camera size={14} />
+                </button>
+                <button
+                  id="btn-showcase"
+                  className="pill-btn"
+                  onClick={() => engineRef.current?.cycleShowcase()}
+                  title="3D Orbit Showcase: Car · Atal Setu · New Zuari (V)"
+                >
+                  <Rotate3d size={14} />
                 </button>
               </div>
             </div>

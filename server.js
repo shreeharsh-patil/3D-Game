@@ -311,6 +311,18 @@ app.use(
   }),
 );
 app.use(
+  '/textures',
+  express.static(path.join(distDir, 'textures'), {
+    maxAge: '7d',
+    immutable: true,
+    setHeaders(res, filePath) {
+      if (filePath.endsWith('.hdr')) {
+        res.setHeader('Content-Type', 'application/octet-stream');
+      }
+    },
+  }),
+);
+app.use(
   express.static(distDir, {
     maxAge: '1h',
     setHeaders(res, filePath) {
