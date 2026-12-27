@@ -47,6 +47,11 @@ interface BridgeInstanceBuckets {
   lampHeads: THREE.Matrix4[];
   lampBulbs: THREE.Matrix4[];
   lampPools: THREE.Matrix4[];
+  lampHalos: THREE.Matrix4[];
+  beaconHalos: THREE.Matrix4[];
+  obsHalos: THREE.Matrix4[];
+  hazardBollards: THREE.Matrix4[];
+  hazardPanels: THREE.Matrix4[];
   cablesWhite: THREE.Matrix4[];
   cableAnchors: THREE.Matrix4[];
   cableAccents: THREE.Matrix4[];
@@ -54,6 +59,18 @@ interface BridgeInstanceBuckets {
   pierCaps: THREE.Matrix4[];
   cutwaters: THREE.Matrix4[];
   wetCollars: THREE.Matrix4[];
+  tideBands: THREE.Matrix4[];
+  pierWaterAO: THREE.Matrix4[];
+}
+
+interface RibbonCollector {
+  pos: number[];
+  uv: number[];
+  idx: number[];
+}
+
+function createRibbonCollector(): RibbonCollector {
+  return { pos: [], uv: [], idx: [] };
 }
 
 function createInstanceBuckets(): BridgeInstanceBuckets {
@@ -65,6 +82,11 @@ function createInstanceBuckets(): BridgeInstanceBuckets {
     lampHeads: [],
     lampBulbs: [],
     lampPools: [],
+    lampHalos: [],
+    beaconHalos: [],
+    obsHalos: [],
+    hazardBollards: [],
+    hazardPanels: [],
     cablesWhite: [],
     cableAnchors: [],
     cableAccents: [],
@@ -72,6 +94,8 @@ function createInstanceBuckets(): BridgeInstanceBuckets {
     pierCaps: [],
     cutwaters: [],
     wetCollars: [],
+    tideBands: [],
+    pierWaterAO: [],
   };
 }
 
@@ -454,6 +478,392 @@ function makeLightPoolTexture(disposables: THREE.Texture[]): THREE.CanvasTexture
   ctx.fillRect(0, 0, 128, 128);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  disposables.push(tex);
+  return tex;
+}
+
+/**
+ * True per-pixel exponential Gaussian glow + crisp core hotspot, clamping strictly
+ * to zero before r=0.98 so additive billboards never show square quad borders.
+ */
+function makeGaussianGlowTexture(
+  innerRgb: [number, number, number],
+  midRgb: [number, number, number],
+  outerRgb: [number, number, number],
+  coreBoost: number,
+  disposables: THREE.Texture[],
+): THREE.CanvasTexture {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+  const half = (size - 1) * 0.5;
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = (x - half) / half;
+      const dy = (y - half) / half;
+      const r2 = dx * dx + dy * dy;
+      const r = Math.sqrt(r2);
+      const idx = (y * size + x) * 4;
+      if (r >= 0.99) {
+        data[idx] = outerRgb[0];
+        data[idx + 1] = outerRgb[1];
+        data[idx + 2] = outerRgb[2];
+        data[idx + 3] = 0;
+        continue;
+      }
+      // Smooth window taper to strictly 0 at edge
+      const edgeT = Math.max(0, Math.min(1, (0.99 - r) / 0.22));
+      const edgeWin = edgeT * edgeT * (3 - 2 * edgeT);
+      const halo = Math.exp(-r2 * 8.5);
+      const core = Math.exp(-r2 * 44.0) * coreBoost;
+      const alpha = Math.min(1, (halo * 0.62 + core) * edgeWin);
+
+      let cr: number;
+      let cg: number;
+      let cb: number;
+      if (r < 0.28) {
+        const t = r / 0.28;
+        cr = innerRgb[0] + (midRgb[0] - innerRgb[0]) * t;
+        cg = innerRgb[1] + (midRgb[1] - innerRgb[1]) * t;
+        cb = innerRgb[2] + (midRgb[2] - innerRgb[2]) * t;
+      } else {
+        const t = Math.min(1, (r - 0.28) / 0.7);
+        cr = midRgb[0] + (outerRgb[0] - midRgb[0]) * t;
+        cg = midRgb[1] + (outerRgb[1] - midRgb[1]) * t;
+        cb = midRgb[2] + (outerRgb[2] - midRgb[2]) * t;
+      }
+
+      data[idx] = Math.round(cr);
+      data[idx + 1] = Math.round(cg);
+      data[idx + 2] = Math.round(cb);
+      data[idx + 3] = Math.round(alpha * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  disposables.push(tex);
+  return tex;
+}
+
+/**
+ * Custom instanced camera-facing billboard ShaderMaterial compatible with
+ * MapLibre custom layers (where camera.matrixWorldInverse is identity and
+ * projectionMatrix holds P * V * M at ~2.6e-8 Mercator scale).
+ */
+function createGlowBillboardMaterial(
+  tex: THREE.CanvasTexture,
+  initialOpacity: number,
+  tintHex = 0xffffff,
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: tex },
+      uOpacity: { value: initialOpacity },
+      uColor: { value: new THREE.Color(tintHex) },
+      uScale: { value: 1.0 },
+    },
+    vertexShader: /* glsl */ `
+      uniform float uScale;
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        mat4 vp = projectionMatrix * modelViewMatrix;
+        vec3 r0 = vec3(vp[0][0], vp[1][0], vp[2][0]);
+        vec3 r1 = vec3(vp[0][1], vp[1][1], vp[2][1]);
+        vec3 r3 = vec3(vp[0][3], vp[1][3], vp[2][3]);
+        // Normalize magnitude before dot/length so Mercator ~2.6e-8 scales never underflow
+        float normK = max(max(abs(r3.x), max(abs(r3.y), abs(r3.z))), 1e-30);
+        vec3 s0 = r0 / normK;
+        vec3 s1 = r1 / normK;
+        vec3 s3 = r3 / normK;
+        vec3 fwd = s3 / max(length(s3), 1e-12);
+        vec3 rightRaw = s0 - dot(s0, fwd) * fwd;
+        vec3 upRaw = s1 - dot(s1, fwd) * fwd;
+        vec3 camRight = rightRaw / max(length(rightRaw), 1e-12);
+        vec3 camUp = upRaw / max(length(upRaw), 1e-12);
+
+        #ifdef USE_INSTANCING
+          vec3 center = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          float sx = length(instanceMatrix[0].xyz) * uScale;
+          float sy = length(instanceMatrix[1].xyz) * uScale;
+        #else
+          vec3 center = vec3(0.0);
+          float sx = uScale;
+          float sy = uScale;
+        #endif
+
+        vec3 worldPos = center + camRight * (position.x * sx) + camUp * (position.y * sy);
+        gl_Position = vp * vec4(worldPos, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uMap;
+      uniform float uOpacity;
+      uniform vec3 uColor;
+      varying vec2 vUv;
+      void main() {
+        vec4 tex = texture2D(uMap, vUv);
+        float a = tex.a * uOpacity;
+        if (a < 0.004) discard;
+        gl_FragColor = vec4(tex.rgb * uColor, a);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+}
+
+/**
+ * Weathered Indian NHAI alternating black-and-white crash-barrier / kerb stripes.
+ * U repeats along roadway (~2.6m per black+white cycle); V runs bottom (0) to top (1).
+ */
+function makeKerbStripeTexture(disposables: THREE.Texture[]): THREE.CanvasTexture {
+  const w = 256;
+  const h = 64;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  // Off-white lime paint block + matte charcoal black paint block
+  ctx.fillStyle = '#d7dbe0';
+  ctx.fillRect(0, 0, w / 2, h);
+  ctx.fillStyle = '#20242a';
+  ctx.fillRect(w / 2, 0, w / 2, h);
+
+  // Subtle vertical painted weathering & road-paint grain
+  for (let i = 0; i < 650; i++) {
+    const x = Math.random() * w;
+    const y = Math.random() * h;
+    const isLightSide = x < w / 2;
+    const alpha = 0.05 + Math.random() * 0.09;
+    ctx.fillStyle = isLightSide ? `rgba(110,115,120,${alpha})` : `rgba(195,200,206,${alpha * 0.5})`;
+    ctx.fillRect(x, y, 2 + Math.random() * 2, 2 + Math.random() * 5);
+  }
+
+  // Slight splash grime along asphalt base (bottom edge => UV v=0)
+  const grime = ctx.createLinearGradient(0, h, 0, h * 0.45);
+  grime.addColorStop(0, 'rgba(32, 30, 28, 0.52)');
+  grime.addColorStop(0.55, 'rgba(48, 44, 38, 0.16)');
+  grime.addColorStop(1, 'rgba(48, 44, 38, 0)');
+  ctx.fillStyle = grime;
+  ctx.fillRect(0, h * 0.45, w, h * 0.55);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 8;
+  disposables.push(tex);
+  return tex;
+}
+
+/**
+ * Modular steel finger-plate & recessed neoprene expansion joint strip across bridge decks.
+ * U spans road width, V spans direction of travel.
+ */
+function makeExpansionJointTexture(disposables: THREE.Texture[]): THREE.CanvasTexture {
+  const w = 256;
+  const h = 64;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+
+  // Dark asphalt-edge transition borders
+  ctx.fillStyle = '#252930';
+  ctx.fillRect(0, 0, w, h);
+
+  // Twin brushed galvanized steel nosing plates (leading + trailing edges)
+  const plateGradTop = ctx.createLinearGradient(0, 3, 0, 24);
+  plateGradTop.addColorStop(0, '#6e7782');
+  plateGradTop.addColorStop(0.5, '#adb6c0');
+  plateGradTop.addColorStop(1, '#79828d');
+  ctx.fillStyle = plateGradTop;
+  ctx.fillRect(0, 3, w, 20);
+
+  const plateGradBot = ctx.createLinearGradient(0, 41, 0, 61);
+  plateGradBot.addColorStop(0, '#79828d');
+  plateGradBot.addColorStop(0.5, '#adb6c0');
+  plateGradBot.addColorStop(1, '#6e7782');
+  ctx.fillStyle = plateGradBot;
+  ctx.fillRect(0, 41, w, 20);
+
+  // Recessed black neoprene seal gap + interlocking steel comb fingers
+  ctx.fillStyle = '#111419';
+  ctx.fillRect(0, 23, w, 18);
+  ctx.fillStyle = '#9aa3ae';
+  for (let x = 0; x < w; x += 16) {
+    ctx.fillRect(x + 1, 22, 6, 13);
+    ctx.fillRect(x + 9, 29, 6, 13);
+  }
+  // Highlight edge sheen + anchor bolt heads on steel nosing plates
+  ctx.fillStyle = '#282f38';
+  for (let x = 8; x < w; x += 24) {
+    ctx.beginPath();
+    ctx.arc(x, 12, 2.2, 0, Math.PI * 2);
+    ctx.arc(x, 52, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 8;
+  disposables.push(tex);
+  return tex;
+}
+
+/**
+ * Yellow/black diagonal hazard bollard wrap + top white reflective band.
+ */
+function makeBollardStripeTexture(disposables: THREE.Texture[]): THREE.CanvasTexture {
+  const s = 128;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#f2b705';
+  ctx.fillRect(0, 0, s, s);
+  ctx.fillStyle = '#181c22';
+  for (let y = -s; y < s * 2; y += 36) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(s, y + 32);
+    ctx.lineTo(s, y + 50);
+    ctx.lineTo(0, y + 18);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Dark concrete-mounted rubber collar at bottom
+  ctx.fillStyle = '#22262d';
+  ctx.fillRect(0, s - 16, s, 16);
+  // Crisp top retro-reflective white collar band
+  ctx.fillStyle = '#eef2f6';
+  ctx.fillRect(0, 12, s, 14);
+  ctx.fillStyle = '#181c22';
+  ctx.fillRect(0, 0, s, 8);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 4;
+  disposables.push(tex);
+  return tex;
+}
+
+/**
+ * Bold Indian NHAI split-gore hazard chevron sign (<<< | >>>).
+ */
+function makeChevronPlateTexture(disposables: THREE.Texture[]): THREE.CanvasTexture {
+  const w = 256;
+  const h = 128;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#f4b806';
+  ctx.fillRect(0, 0, w, h);
+
+  // Outer black border frame
+  ctx.strokeStyle = '#181c22';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, w - 10, h - 10);
+
+  // Diverging black chevrons pointing left and right away from split nose
+  ctx.fillStyle = '#181c22';
+  const drawChevron = (cx: number, dir: -1 | 1) => {
+    ctx.beginPath();
+    ctx.moveTo(cx + dir * 20, 16);
+    ctx.lineTo(cx, 64);
+    ctx.lineTo(cx + dir * 20, 112);
+    ctx.lineTo(cx - dir * 6, 112);
+    ctx.lineTo(cx - dir * 26, 64);
+    ctx.lineTo(cx - dir * 6, 16);
+    ctx.closePath();
+    ctx.fill();
+  };
+  drawChevron(54, 1);
+  drawChevron(96, 1);
+  drawChevron(202, -1);
+  drawChevron(160, -1);
+  // Central vertical divider bar
+  ctx.fillRect(123, 14, 10, 100);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  disposables.push(tex);
+  return tex;
+}
+
+/**
+ * Elongated boat-nose ambient base shadow + darkened tide-water reflection apron
+ * (long axis horizontal along U to align directly with East-West cutwater prows).
+ */
+function makePierWaterAOTexture(disposables: THREE.Texture[]): THREE.CanvasTexture {
+  const w = 256;
+  const h = 192;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  const img = ctx.createImageData(w, h);
+  const data = img.data;
+  const cx = (w - 1) * 0.5;
+  const cy = (h - 1) * 0.5;
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const nx = (x - cx) / cx;
+      const ny = (y - cy) / cy;
+      // Slightly diamond-rounded cutwater footprint (narrower toward East-West prows)
+      const prowSquash = 1.0 + 0.28 * Math.min(1, Math.abs(nx));
+      const d = Math.hypot(nx, ny * prowSquash);
+      const idx = (y * w + x) * 4;
+      if (d >= 0.99) {
+        data[idx] = 8;
+        data[idx + 1] = 20;
+        data[idx + 2] = 28;
+        data[idx + 3] = 0;
+        continue;
+      }
+      // Deep estuary contact occlusion hugging the concrete pile cap + soft outward falloff
+      const innerShadow = Math.exp(-Math.pow(d / 0.56, 3.0)) * 0.86;
+      const tideBand = Math.exp(-Math.pow(Math.abs(d - 0.63) / 0.14, 2.0)) * 0.34;
+      const outerFade = Math.max(0, Math.min(1, (0.99 - d) / 0.36));
+      const win = outerFade * outerFade * (3 - 2 * outerFade);
+
+      // Subtle broken tidal ripple highlight hugging just past the wet cutwater skirt
+      const angle = Math.atan2(ny, nx);
+      const rippleNoise = 0.5 + 0.5 * Math.sin(angle * 7.0 + d * 18.0) * Math.cos(angle * 5.0 - d * 9.0);
+      const foam = Math.exp(-Math.pow((d - 0.54) / 0.055, 2.0)) * (0.08 + 0.16 * rippleNoise) * win;
+
+      const darkAlpha = Math.min(0.92, (innerShadow + tideBand) * win);
+      const foamMix = foam / Math.max(0.05, darkAlpha + foam);
+      data[idx] = Math.round(12 + (195 - 12) * foamMix);
+      data[idx + 1] = Math.round(26 + (220 - 26) * foamMix);
+      data[idx + 2] = Math.round(36 + (230 - 36) * foamMix);
+      data[idx + 3] = Math.round(Math.min(1, darkAlpha + foam * 0.45) * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
   disposables.push(tex);
   return tex;
 }
@@ -863,6 +1273,7 @@ function createCrossSectionGeometry(
   parapetH: number,
   pierSpacingM: number,
   railStyle: 'concrete_parapet' | 'zuari_steel',
+  kerbCollector?: RibbonCollector,
 ): { deckGeo: THREE.BufferGeometry; concreteGeo: THREE.BufferGeometry; railGeo: THREE.BufferGeometry } {
   const halfW = width / 2;
   const soffitHalfW = width * 0.30;
@@ -889,6 +1300,45 @@ function createCrossSectionGeometry(
     tz /= tl;
     return { rx: tz, rz: -tx };
   };
+
+  // Precompute kerb stripe base indices when emitting into the shared 1-draw-call collector
+  const kerbProfile: Array<[number, number, number]> =
+    railStyle === 'zuari_steel'
+      ? [
+          [halfW - 0.055, 0.055, 0.0],
+          [halfW - 0.055, 0.365, 0.65],
+          [halfW + 0.14, 0.382, 1.0],
+        ]
+      : [
+          [halfW - 0.055, 0.055, 0.0],
+          [halfW - 0.055, 0.46, 1.0],
+        ];
+  const kStride = kerbProfile.length;
+  const kStartL = kerbCollector ? kerbCollector.pos.length / 3 : 0;
+  const kStartR = kerbCollector ? kStartL + pts.length * kStride : 0;
+  if (kerbCollector) {
+    for (const sideSign of [-1, 1]) {
+      const stripStart = sideSign === -1 ? kStartL : kStartR;
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        const y = heights[i];
+        const { rx, rz } = getRight(i);
+        const uKerb = p.dist / 2.6; // ~1.3m white + 1.3m black NHAI stripe pitch
+        for (let k = 0; k < kStride; k++) {
+          const [ox, oy, vCoord] = kerbProfile[k];
+          kerbCollector.pos.push(p.x + rx * sideSign * ox, y + oy, p.z + rz * sideSign * ox);
+          kerbCollector.uv.push(uKerb, vCoord);
+        }
+        if (i < pts.length - 1) {
+          for (let k = 0; k < kStride - 1; k++) {
+            const b = stripStart + i * kStride + k;
+            const n = b + kStride;
+            kerbCollector.idx.push(b, b + 1, n, b + 1, n + 1, n);
+          }
+        }
+      }
+    }
+  }
 
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i];
@@ -1042,11 +1492,14 @@ function addSpanInstancedDetails(
   skipPiers: boolean,
   lampOnSides: Array<-1 | 1>,
   buckets: BridgeInstanceBuckets,
+  includeLampHalos = false,
+  jointSpacingM = 96,
+  getElevationM?: (lat: number, lon: number) => number,
 ): void {
   const total = pts[pts.length - 1].dist;
   let nextPier = 45;
   let nextLamp = 28;
-  let nextJoint = 180;
+  let nextJoint = total > 85 ? Math.min(62, Math.max(36, total * 0.25)) : total + 1;
   let nextPost = 4;
 
   const postBaseY = railStyle === 'zuari_steel' ? 0.34 : parapetH;
@@ -1068,6 +1521,8 @@ function addSpanInstancedDetails(
           x: a.x + dx * t,
           z: a.z + dz * t,
           y: heights[i] + (heights[i + 1] - heights[i]) * t,
+          lat: a.lat + (b.lat - a.lat) * t,
+          lon: a.lon + (b.lon - a.lon) * t,
           tx,
           tz,
           rx: tz,
@@ -1092,15 +1547,15 @@ function addSpanInstancedDetails(
     }
   }
 
-  // Steel modular expansion joint finger plates every ~180m across asphalt deck
-  while (nextJoint < total - 35) {
+  // Steel modular expansion joint finger plates across asphalt deck (flush w/ polygonOffset)
+  while (nextJoint < total - 28) {
     const s = sampleAtDist(nextJoint);
-    nextJoint += 180;
+    nextJoint += jointSpacingM;
     if (!s) continue;
-    buckets.joints.push(boxMatrix(s.x, s.y + 0.085, s.z, deckWidth + 0.2, 0.05, 0.62, s.yaw));
+    buckets.joints.push(boxMatrix(s.x, s.y + 0.058, s.z, deckWidth + 0.14, 0.026, 0.94, s.yaw));
   }
 
-  // Flared piers + hammerhead caps + boat-nose cutwaters + wet waterline collars
+  // Flared piers + hammerhead caps + boat-nose cutwaters + wet waterline collars + estuary AO
   if (!skipPiers) {
     while (nextPier < total - 36) {
       const s = sampleAtDist(nextPier);
@@ -1121,10 +1576,18 @@ function addSpanInstancedDetails(
       buckets.pierCaps.push(boxMatrix(s.x, s.y - 2.4, s.z, deckWidth * 0.86, 1.85, 3.6, s.yaw));
       buckets.cutwaters.push(boxMatrix(s.x, 0.55, s.z, isWide ? 1.12 : 0.82, 2.6, isWide ? 1.05 : 0.78, s.yaw));
       buckets.wetCollars.push(boxMatrix(s.x, 0.15, s.z, isWide ? 1.15 : 0.85, 1.4, isWide ? 1.08 : 0.81, s.yaw));
+      const terr = getElevationM ? getElevationM(s.lat, s.lon) : 0;
+      if (terr <= 0.65) {
+        // Darkened algae/barnacle tidal band hugging the wet waterline + soft ambient water reflection apron
+        buckets.tideBands.push(boxMatrix(s.x, 0.08, s.z, isWide ? 1.18 : 0.88, 0.78, isWide ? 1.11 : 0.84, s.yaw));
+        buckets.pierWaterAO.push(
+          boxMatrix(s.x, 0.085, s.z, isWide ? 22.0 : 16.2, 1, isWide ? 15.2 : 11.4, s.yaw),
+        );
+      }
     }
   }
 
-  // Curved cantilevered cobra-arm streetlamps + luminaire heads + warm light pool halos
+  // Curved cantilevered cobra-arm streetlamps + luminaire heads + warm light pool & billboard halos
   while (nextLamp < total - 15) {
     const s = sampleAtDist(nextLamp);
     nextLamp += lampSpacingM;
@@ -1141,6 +1604,9 @@ function addSpanInstancedDetails(
       buckets.lampHeads.push(boxMatrix(headX, s.y + 7.42, headZ, 0.75, 0.16, 0.36, s.yaw));
       buckets.lampBulbs.push(boxMatrix(headX, s.y + 7.31, headZ, 0.56, 0.08, 0.24, s.yaw));
       buckets.lampPools.push(boxMatrix(headX - s.rx * side * 0.45, s.y + 0.12, headZ - s.rz * side * 0.45, 7.6, 1, 7.6, s.yaw));
+      if (includeLampHalos) {
+        buckets.lampHalos.push(boxMatrix(headX, s.y + 7.22, headZ, 5.4, 5.4, 1));
+      }
     }
   }
 }
@@ -1212,6 +1678,10 @@ interface CruisingBoat {
 interface LightingRefs {
   lampMat: THREE.MeshStandardMaterial;
   lampPoolMat: THREE.MeshBasicMaterial;
+  lampHaloMat: THREE.ShaderMaterial;
+  beaconHaloMat: THREE.ShaderMaterial;
+  obsHaloMat: THREE.ShaderMaterial;
+  pierWaterAOMat: THREE.MeshBasicMaterial;
   pylonAccentMat: THREE.MeshStandardMaterial;
   cableAccentMat: THREE.MeshStandardMaterial;
   beaconMat: THREE.MeshStandardMaterial;
@@ -1229,11 +1699,13 @@ function buildAtalSetuBridge(
   loc: ReturnType<typeof makeMercatorLocalizer>,
   deckSegs: BridgeDeckSeg[],
   buckets: BridgeInstanceBuckets,
+  kerbCollector: RibbonCollector,
   materials: {
     asphaltMat: THREE.Material;
     concreteMat: THREE.Material;
     concreteDarkMat: THREE.Material;
     wetConcreteMat: THREE.Material;
+    tideBandMat: THREE.Material;
     pylonWhiteMat: THREE.Material;
     steelMat: THREE.Material;
     darkSteelMat: THREE.Material;
@@ -1266,6 +1738,7 @@ function buildAtalSetuBridge(
       1.05,
       68,
       'concrete_parapet',
+      kerbCollector,
     );
     group.add(
       new THREE.Mesh(deckGeo, materials.asphaltMat),
@@ -1284,6 +1757,9 @@ function buildAtalSetuBridge(
       false,
       [-1], // outer parapet on both opposing carriageways keeps median pylon/cable plane clean
       buckets,
+      true, // Atal Setu streetlamp glow halos
+      90, // rhythmic modular finger joints matching cable/pier segments
+      getElevationM,
     );
   }
 
@@ -1292,6 +1768,7 @@ function buildAtalSetuBridge(
     const [ptsA, ptsB] = resampledPairs;
     const medianPts: Vec2Point[] = [];
     const medianYs: number[] = [];
+    const medianSeps: number[] = [];
     for (let i = 0; i < ptsA.length; i++) {
       const a = ptsA[i];
       const b = findPointAtLat(ptsB, a.lat);
@@ -1304,6 +1781,7 @@ function buildAtalSetuBridge(
         dist: a.dist,
       });
       medianYs.push(heightPairs[0][i]);
+      medianSeps.push(Math.hypot(b.pt.x - a.x, b.pt.z - a.z));
     }
     if (medianPts.length >= 2) {
       // Sculpted Jersey median profile: base plinth slab + sloped vertical toe -> 55° waist -> 84° top wall
@@ -1353,6 +1831,82 @@ function buildAtalSetuBridge(
       jerseyGeo.setIndex(mIdx);
       jerseyGeo.computeVertexNormals();
       group.add(new THREE.Mesh(jerseyGeo, materials.concreteMat));
+
+      // Painted Indian black-and-white stripes along both sloped lower toes of the Jersey median barrier
+      const jKerbProfile: Array<[number, number, number]> = [
+        [0.495, 0.08, 0.0],
+        [0.455, 0.245, 0.45],
+        [0.31, 0.49, 1.0],
+      ];
+      for (const sideSign of [-1, 1]) {
+        const kStart = kerbCollector.pos.length / 3;
+        for (let i = 0; i < medianPts.length; i++) {
+          const p = medianPts[i];
+          const y = medianYs[i];
+          const prev = medianPts[Math.max(0, i - 1)];
+          const next = medianPts[Math.min(medianPts.length - 1, i + 1)];
+          const tx = next.x - prev.x;
+          const tz = next.z - prev.z;
+          const tl = Math.max(1e-6, Math.hypot(tx, tz));
+          const rx = tz / tl;
+          const rz = -tx / tl;
+          const uKerb = p.dist / 2.6;
+          for (let k = 0; k < jKerbProfile.length; k++) {
+            const [ox, oy, vCoord] = jKerbProfile[k];
+            kerbCollector.pos.push(p.x + rx * sideSign * ox, y + oy, p.z + rz * sideSign * ox);
+            kerbCollector.uv.push(uKerb, vCoord);
+          }
+          if (i < medianPts.length - 1) {
+            for (let k = 0; k < jKerbProfile.length - 1; k++) {
+              const b = kStart + i * jKerbProfile.length + k;
+              const n = b + jKerbProfile.length;
+              kerbCollector.idx.push(b, b + 1, n, b + 1, n + 1, n);
+            }
+          }
+        }
+      }
+
+      // Yellow/black chevron hazard bollards + split-gore sign boards at Atal Setu south & north splitter noses
+      const findClearMedianIdx = (fromStart: boolean): number => {
+        if (fromStart) {
+          for (let i = 0; i < medianPts.length; i++) {
+            if (medianSeps[i] >= deckWidth + 2.0) return i;
+          }
+        } else {
+          for (let i = medianPts.length - 1; i >= 0; i--) {
+            if (medianSeps[i] >= deckWidth + 2.0) return i;
+          }
+        }
+        return -1;
+      };
+      for (const fromStart of [true, false]) {
+        const idx = findClearMedianIdx(fromStart);
+        if (idx < 0) continue;
+        const p = medianPts[idx];
+        const y = medianYs[idx];
+        const prev = medianPts[Math.max(0, idx - 1)];
+        const next = medianPts[Math.min(medianPts.length - 1, idx + 1)];
+        const tx = next.x - prev.x;
+        const tz = next.z - prev.z;
+        const tl = Math.max(1e-6, Math.hypot(tx, tz));
+        const ux = tx / tl;
+        const uz = tz / tl;
+        const rx = uz;
+        const rz = -ux;
+        const yaw = Math.atan2(ux, uz);
+        const dirSign = fromStart ? 1 : -1;
+        // Triangle cluster of 3 hazard bollards strictly inside median clearance
+        buckets.hazardBollards.push(boxMatrix(p.x, y + 0.68, p.z, 0.21, 1.25, 0.21, yaw));
+        buckets.hazardBollards.push(
+          boxMatrix(p.x + ux * dirSign * 1.1 + rx * 0.56, y + 0.68, p.z + uz * dirSign * 1.1 + rz * 0.56, 0.21, 1.25, 0.21, yaw),
+        );
+        buckets.hazardBollards.push(
+          boxMatrix(p.x + ux * dirSign * 1.1 - rx * 0.56, y + 0.68, p.z + uz * dirSign * 1.1 - rz * 0.56, 0.21, 1.25, 0.21, yaw),
+        );
+        buckets.hazardPanels.push(
+          boxMatrix(p.x + ux * dirSign * 0.45, y + 1.55, p.z + uz * dirSign * 0.45, 1.48, 0.72, 0.10, yaw),
+        );
+      }
     }
 
     // NH-66 overhead gantry signboard portals near both main bridge approaches
@@ -1385,6 +1939,9 @@ function buildAtalSetuBridge(
     const wetGeo = new THREE.ExtrudeGeometry(createBoatNoseShape(7.45, 13.85, 4.5), { depth: 1.8, bevelEnabled: false });
     wetGeo.rotateX(-Math.PI / 2);
     wetGeo.rotateY(Math.PI / 2);
+    const tideGeo = new THREE.ExtrudeGeometry(createBoatNoseShape(7.55, 13.98, 4.55), { depth: 1.05, bevelEnabled: false });
+    tideGeo.rotateX(-Math.PI / 2);
+    tideGeo.rotateY(Math.PI / 2);
 
     const lowerPierGeo = new THREE.ExtrudeGeometry(createBoatNoseShape(2.4, 5.2, 1.8), { depth: 1, bevelEnabled: false });
     lowerPierGeo.rotateX(-Math.PI / 2);
@@ -1406,12 +1963,15 @@ function buildAtalSetuBridge(
       towerRoot.rotation.y = yaw;
       group.add(towerRoot);
 
-      // Boat-nose cutwater marine pile cap + glistening wet tidal collar
+      // Boat-nose cutwater marine pile cap + glistening wet tidal collar + dark algae tide band + estuary AO apron
       const pileCap = new THREE.Mesh(boatCapGeo, materials.concreteDarkMat);
       pileCap.position.set(0, -0.6, 0);
       const wetCollar = new THREE.Mesh(wetGeo, materials.wetConcreteMat);
       wetCollar.position.set(0, -0.4, 0);
-      towerRoot.add(pileCap, wetCollar);
+      const tideBand = new THREE.Mesh(tideGeo, materials.tideBandMat);
+      tideBand.position.set(0, -0.45, 0);
+      towerRoot.add(pileCap, wetCollar, tideBand);
+      buckets.pierWaterAO.push(boxMatrix(midX, 0.09, midZ, 44.0, 1, 27.0, yaw));
 
       // Massive submerged/tidal flared plinth rising cleanly up to the cross-beam portal
       const plinth = new THREE.Mesh(lowerPierGeo, materials.concreteDarkMat);
@@ -1465,7 +2025,7 @@ function buildAtalSetuBridge(
         towerRoot.add(sideLed);
       }
 
-      // Upper dark steel cable saddle housing crown + lightning finial + pulsing red aviation beacon
+      // Upper dark steel cable saddle housing crown + lightning finial + pulsing red aviation beacon + billboard halo
       const saddleBox = new THREE.Mesh(new THREE.BoxGeometry(1.85, 2.2, 3.85), materials.darkSteelMat);
       saddleBox.position.set(0, pylonTopY + 0.8, 0);
       const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.22, 5.2, 6), materials.steelMat);
@@ -1473,6 +2033,7 @@ function buildAtalSetuBridge(
       const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.75, 10, 10), materials.beaconMat);
       beacon.position.set(0, pylonTopY + 7.1, 0);
       towerRoot.add(saddleBox, finial, beacon);
+      buckets.beaconHalos.push(boxMatrix(midX, pylonTopY + 7.1, midZ, 11.5, 11.5, 1));
 
       // Authentic single-central-plane HARP-TYPE stay cables: 11 pairs/pylon × 4 = 88 parallel stay cables!
       const anchorCount = 11;
@@ -1518,11 +2079,13 @@ function buildNewZuariBridge(
   loc: ReturnType<typeof makeMercatorLocalizer>,
   deckSegs: BridgeDeckSeg[],
   buckets: BridgeInstanceBuckets,
+  kerbCollector: RibbonCollector,
   materials: {
     asphaltMat: THREE.Material;
     concreteMat: THREE.Material;
     concreteDarkMat: THREE.Material;
     wetConcreteMat: THREE.Material;
+    tideBandMat: THREE.Material;
     pylonWhiteMat: THREE.Material;
     steelMat: THREE.Material;
     darkSteelMat: THREE.Material;
@@ -1554,6 +2117,7 @@ function buildNewZuariBridge(
       0.36,
       74,
       'zuari_steel', // real wind-tunnel-rated open steel crash barrier!
+      kerbCollector,
     );
     group.add(
       new THREE.Mesh(deckGeo, materials.asphaltMat),
@@ -1572,6 +2136,9 @@ function buildNewZuariBridge(
       false,
       [-1, 1],
       buckets,
+      true, // New Zuari streetlamp glow halos
+      96, // modular expansion joints across main span & approaches
+      getElevationM,
     );
   }
 
@@ -1583,6 +2150,38 @@ function buildNewZuariBridge(
       if (!m) continue;
       const gy = computeZuariCorridorHeight(gLat, m.pt.lon, getElevationM);
       addOverheadGantrySign(group, m.pt, Math.atan2(m.dir.x, m.dir.z), gy, deckWidth, signTex, materials.steelMat, materials.darkSteelMat);
+    }
+
+    // Yellow/black chevron hazard bollards & split-gore warning signs at New Zuari plaza split noses
+    for (const gLat of [15.4088, 15.4201]) {
+      const mA = findPointAtLat(ptsA, gLat);
+      const mB = findPointAtLat(ptsB, gLat);
+      if (!mA || !mB) continue;
+      const yaw = Math.atan2(mA.dir.x, mA.dir.z);
+      const ux = mA.dir.x;
+      const uz = mA.dir.z;
+      const rx = uz;
+      const rz = -ux;
+      const gy = computeZuariCorridorHeight(gLat, (mA.pt.lon + mB.pt.lon) * 0.5, getElevationM);
+      // Place sleek inner kerb bollards cleanly on both carriageway inner splitter shoulders
+      for (const [selfPt, otherPt] of [[mA.pt, mB.pt], [mB.pt, mA.pt]] as Array<[Vec2Point, Vec2Point]>) {
+        const innerDot = (otherPt.x - selfPt.x) * rx + (otherPt.z - selfPt.z) * rz;
+        const innerSign = innerDot >= 0 ? 1 : -1;
+        const bx = selfPt.x + rx * innerSign * (deckWidth * 0.5 + 0.24);
+        const bz = selfPt.z + rz * innerSign * (deckWidth * 0.5 + 0.24);
+        buckets.hazardBollards.push(boxMatrix(bx, gy + 0.98, bz, 0.21, 1.25, 0.21, yaw));
+      }
+      // Mid-gap gore chevron sign cluster when clear width between decks exceeds 4m
+      const sep = Math.hypot(mB.pt.x - mA.pt.x, mB.pt.z - mA.pt.z);
+      if (sep >= deckWidth + 4.0) {
+        const midX = (mA.pt.x + mB.pt.x) * 0.5;
+        const midZ = (mA.pt.z + mB.pt.z) * 0.5;
+        const dirSign = gLat < 15.412 ? 1 : -1;
+        buckets.hazardBollards.push(boxMatrix(midX, gy + 0.72, midZ, 0.22, 1.35, 0.22, yaw));
+        buckets.hazardBollards.push(boxMatrix(midX + ux * dirSign * 1.4 + rx * 0.9, gy + 0.72, midZ + uz * dirSign * 1.4 + rz * 0.9, 0.22, 1.35, 0.22, yaw));
+        buckets.hazardBollards.push(boxMatrix(midX + ux * dirSign * 1.4 - rx * 0.9, gy + 0.72, midZ + uz * dirSign * 1.4 - rz * 0.9, 0.22, 1.35, 0.22, yaw));
+        buckets.hazardPanels.push(boxMatrix(midX + ux * dirSign * 0.65, gy + 1.65, midZ + uz * dirSign * 0.65, 1.75, 0.85, 0.11, yaw));
+      }
     }
 
     // Goa's iconic Twin 125m Eiffel-inspired Curved A-Frame / Inverted-Y Observatory Towers!
@@ -1601,6 +2200,12 @@ function buildNewZuariBridge(
     const wetGeo = new THREE.ExtrudeGeometry(createBoatNoseShape(14.8, 19.9, 5.3), { depth: 2.0, bevelEnabled: false });
     wetGeo.rotateX(-Math.PI / 2);
     wetGeo.rotateY(Math.PI / 2);
+    const tideGeo = new THREE.ExtrudeGeometry(createBoatNoseShape(14.95, 20.08, 5.36), { depth: 1.1, bevelEnabled: false });
+    tideGeo.rotateX(-Math.PI / 2);
+    tideGeo.rotateY(Math.PI / 2);
+
+    const outerTideGeo = new THREE.BoxGeometry(5.72, 1.05, 9.42);
+    const tmpWorld = new THREE.Vector3();
 
     for (const tLat of towerLats) {
       const mA = findPointAtLat(ptsA, tLat);
@@ -1617,12 +2222,15 @@ function buildNewZuariBridge(
       towerRoot.rotation.y = yaw;
       group.add(towerRoot);
 
-      // Massive elongated river pile cap + wet tidal collar
+      // Massive elongated river pile cap + wet tidal collar + dark algae tide band + estuary AO apron
       const pileCap = new THREE.Mesh(boatCapGeo, materials.concreteDarkMat);
       pileCap.position.set(0, -0.8, 0);
       const wetCollar = new THREE.Mesh(wetGeo, materials.wetConcreteMat);
       wetCollar.position.set(0, -0.45, 0);
-      towerRoot.add(pileCap, wetCollar);
+      const tideBand = new THREE.Mesh(tideGeo, materials.tideBandMat);
+      tideBand.position.set(0, -0.45, 0);
+      towerRoot.add(pileCap, wetCollar, tideBand);
+      buckets.pierWaterAO.push(boxMatrix(midX, 0.09, midZ, 62.0, 1, 48.0, yaw));
 
       // Full-width structural cross-beam spanning under both parallel carriageways & outer pylon wings
       const crossBeam = new THREE.Mesh(new THREE.BoxGeometry(64.5, 4.0, 7.6), materials.pylonWhiteMat);
@@ -1677,11 +2285,20 @@ function buildNewZuariBridge(
         towerRoot.add(new THREE.Mesh(outerLegGeo, materials.pylonWhiteMat));
         const outerCap = new THREE.Mesh(new THREE.BoxGeometry(5.5, 3.8, 9.2), materials.concreteDarkMat);
         outerCap.position.set(s * 30.8, 0.4, 0);
+        const outerTide = new THREE.Mesh(outerTideGeo, materials.tideBandMat);
+        outerTide.position.set(s * 30.8, 0.08, 0);
         const outerCrown = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.2, 3.6), materials.darkSteelMat);
         outerCrown.position.set(s * 29.8, 103.0, 0);
         const outerBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.6, 8, 8), materials.beaconMat);
         outerBeacon.position.set(s * 29.8, 104.8, 0);
-        towerRoot.add(outerCap, outerCrown, outerBeacon);
+        towerRoot.add(outerCap, outerTide, outerCrown, outerBeacon);
+
+        // Outer wing pylon water AO apron (long axis aligned along local Z)
+        tmpWorld.set(s * 30.8, 0.09, 0).applyAxisAngle(_up, yaw);
+        buckets.pierWaterAO.push(boxMatrix(midX + tmpWorld.x, 0.09, midZ + tmpWorld.z, 18.5, 1, 13.5, yaw + Math.PI / 2));
+        // Outer wing pylon pulsing red aviation beacon halo
+        tmpWorld.set(s * 29.8, 104.8, 0).applyAxisAngle(_up, yaw);
+        buckets.beaconHalos.push(boxMatrix(midX + tmpWorld.x, 104.8, midZ + tmpWorld.z, 9.5, 9.5, 1));
       }
 
       // Horizontal portal tie beams uniting the curved twin tower legs
@@ -1729,6 +2346,9 @@ function buildNewZuariBridge(
       const crownRim = createEllipse(13.6, 9.2, 1.4, obsY + 7.5, materials.darkSteelMat);
       towerRoot.add(baseDeck, tier1Core, tier1Glass, midBand, tier2Core, tier2Glass, eaves, crownRim);
 
+      // Soft warm atmospheric glow halo wrapping the glass observatory sky-deck at sunset/dawn/night
+      buckets.obsHalos.push(boxMatrix(midX, obsY + 0.6, midZ, 44.0, 30.0, 1));
+
       // Curtain-wall vertical steel mullions wrapping both elliptical observatory tiers!
       const mullionGeo = new THREE.BoxGeometry(0.24, 11.4, 0.36);
       for (let i = 0; i < 24; i++) {
@@ -1745,13 +2365,15 @@ function buildNewZuariBridge(
       ledRing.position.y = obsY - 4.4;
       towerRoot.add(ledRing);
 
-      // Dark rooftop spire lattice array + twin pulsing red aviation warning beacons (~130m!)
+      // Dark rooftop spire lattice array + twin pulsing red aviation warning beacons (~134m!) + billboard halos
       for (const s of [-1, 1]) {
         const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.55, 13, 8), materials.darkSteelMat);
         spire.position.set(s * 4.5, 127.0, 0);
         const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.85, 10, 10), materials.beaconMat);
         beacon.position.set(s * 4.5, 134.0, 0);
         towerRoot.add(spire, beacon);
+        tmpWorld.set(s * 4.5, 134.0, 0).applyAxisAngle(_up, yaw);
+        buckets.beaconHalos.push(boxMatrix(midX + tmpWorld.x, 134.0, midZ + tmpWorld.z, 15.0, 15.0, 1));
       }
 
       // Twin-plane stay cables per carriageway — ZERO cables cross through traffic!
@@ -1826,6 +2448,7 @@ function buildConcreteBridgeGroup(
   loc: ReturnType<typeof makeMercatorLocalizer>,
   deckSegs: BridgeDeckSeg[],
   buckets: BridgeInstanceBuckets,
+  kerbCollector: RibbonCollector,
   materials: {
     asphaltMat: THREE.Material;
     concreteMat: THREE.Material;
@@ -1846,6 +2469,14 @@ function buildConcreteBridgeGroup(
 
   const isViaduct = span.style === 'concrete_viaduct';
   const pierSpacing = isViaduct ? 64 : 52;
+  const lowName = span.name.toLowerCase();
+  const includeLampHalos =
+    isViaduct ||
+    lowName.includes('mandovi') ||
+    lowName.includes('zuari') ||
+    span.id === 38333963 ||
+    span.id === 38333961 ||
+    span.id === 978893680;
   const { deckGeo, concreteGeo, railGeo } = createCrossSectionGeometry(
     pts,
     heights,
@@ -1854,6 +2485,7 @@ function buildConcreteBridgeGroup(
     0.92,
     pierSpacing,
     'concrete_parapet',
+    kerbCollector,
   );
   group.add(
     new THREE.Mesh(deckGeo, materials.asphaltMat),
@@ -1872,16 +2504,56 @@ function buildConcreteBridgeGroup(
     false,
     total > 180 ? [-1, 1] : [1],
     buckets,
+    includeLampHalos,
+    isViaduct ? 72 : 64,
+    getElevationM,
   );
 
-  // Solid closed concrete end abutments at free-ending approaches (so decks never float!)
+  // Solid closed concrete end abutments + parapet corner chevron hazard bollards at free-ending approaches
   if (pts.length >= 2 && !ATAL_CHAIN_IDS.has(span.id) && !ZUARI_CHAIN_IDS.has(span.id)) {
-    if (heights[0] < 4.5) addConcreteAbutment(group, pts[0], pts[1], heights[0], width, materials.concreteDarkMat, true);
     const n = pts.length - 1;
+    if (heights[0] < 4.5) addConcreteAbutment(group, pts[0], pts[1], heights[0], width, materials.concreteDarkMat, true);
     if (heights[n] < 4.5) addConcreteAbutment(group, pts[n], pts[n - 1], heights[n], width, materials.concreteDarkMat, false);
+
+    if (total > 120) {
+      for (const [endPt, adjPt, endY] of [
+        [pts[0], pts[1], heights[0]],
+        [pts[n], pts[n - 1], heights[n]],
+      ] as Array<[Vec2Point, Vec2Point, number]>) {
+        const dx = adjPt.x - endPt.x;
+        const dz = adjPt.z - endPt.z;
+        const len = Math.max(1e-6, Math.hypot(dx, dz));
+        const tx = dx / len;
+        const tz = dz / len;
+        const rx = tz;
+        const rz = -tx;
+        const yaw = Math.atan2(tx, tz);
+        for (const side of [-1, 1]) {
+          const bx = endPt.x + rx * side * (width * 0.5 + 0.24) + tx * 0.6;
+          const bz = endPt.z + rz * side * (width * 0.5 + 0.24) + tz * 0.6;
+          buckets.hazardBollards.push(boxMatrix(bx, endY + 0.92 + 0.55, bz, 0.19, 1.12, 0.19, yaw));
+        }
+      }
+    }
   }
 
   return group;
+}
+
+function buildKerbStripesMesh(
+  kerbCollector: RibbonCollector,
+  kerbStripeMat: THREE.Material,
+): THREE.Mesh | null {
+  if (kerbCollector.idx.length === 0) return null;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(kerbCollector.pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(kerbCollector.uv, 2));
+  geo.setIndex(kerbCollector.idx);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, kerbStripeMat);
+  mesh.name = 'bridge-kerb-stripes';
+  mesh.frustumCulled = false;
+  return mesh;
 }
 
 function buildInstancedMeshes(
@@ -1889,18 +2561,31 @@ function buildInstancedMeshes(
   materials: {
     concreteDarkMat: THREE.Material;
     wetConcreteMat: THREE.Material;
+    tideBandMat: THREE.Material;
+    pierWaterAOMat: THREE.Material;
     steelMat: THREE.Material;
     darkSteelMat: THREE.Material;
+    jointMat: THREE.Material;
+    bollardMat: THREE.Material;
+    chevronPanelMat: THREE.Material;
     cableMat: THREE.Material;
     cableAccentMat: THREE.Material;
     lampMat: THREE.Material;
     lampPoolMat: THREE.Material;
+    lampHaloMat: THREE.Material;
+    beaconHaloMat: THREE.Material;
+    obsHaloMat: THREE.Material;
   },
 ): THREE.Group {
   const g = new THREE.Group();
   g.name = 'bridges-instanced-details';
 
-  const commit = (matrices: THREE.Matrix4[], geo: THREE.BufferGeometry, mat: THREE.Material, name: string) => {
+  const commit = (
+    matrices: THREE.Matrix4[],
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material | THREE.Material[],
+    name: string,
+  ) => {
     if (matrices.length === 0) {
       geo.dispose();
       return;
@@ -1918,15 +2603,30 @@ function buildInstancedMeshes(
   cutwaterGeo.rotateY(Math.PI / 2); // align cutwater prow East-West with river current
   cutwaterGeo.translate(0, -0.5, 0);
 
+  const poolGeo = new THREE.PlaneGeometry(1, 1);
+  poolGeo.rotateX(-Math.PI / 2);
+  const aoGeo = new THREE.PlaneGeometry(1, 1);
+  aoGeo.rotateX(-Math.PI / 2);
+
   commit(buckets.stanchions, new THREE.BoxGeometry(1, 1, 1), materials.steelMat, 'inst-stanchions');
-  commit(buckets.joints, new THREE.BoxGeometry(1, 1, 1), materials.darkSteelMat, 'inst-joints');
+  commit(buckets.joints, new THREE.BoxGeometry(1, 1, 1), materials.jointMat, 'inst-joints');
+  commit(buckets.hazardBollards, new THREE.CylinderGeometry(0.46, 0.52, 1, 10), materials.bollardMat, 'inst-hazard-bollards');
+  commit(buckets.hazardPanels, new THREE.BoxGeometry(1, 1, 1), [
+    materials.darkSteelMat,
+    materials.darkSteelMat,
+    materials.darkSteelMat,
+    materials.darkSteelMat,
+    materials.chevronPanelMat,
+    materials.chevronPanelMat,
+  ], 'inst-hazard-panels');
   commit(buckets.lampPoles, new THREE.CylinderGeometry(0.75, 1.0, 1, 6), materials.steelMat, 'inst-lamp-poles');
   commit(buckets.lampArms, createCobraArmGeometry(), materials.steelMat, 'inst-lamp-arms');
   commit(buckets.lampHeads, new THREE.BoxGeometry(1, 1, 1), materials.darkSteelMat, 'inst-lamp-heads');
   commit(buckets.lampBulbs, new THREE.BoxGeometry(1, 1, 1), materials.lampMat, 'inst-lamp-bulbs');
-  const poolGeo = new THREE.PlaneGeometry(1, 1);
-  poolGeo.rotateX(-Math.PI / 2);
   commit(buckets.lampPools, poolGeo, materials.lampPoolMat, 'inst-lamp-pools');
+  commit(buckets.lampHalos, new THREE.PlaneGeometry(1, 1), materials.lampHaloMat, 'inst-lamp-halos');
+  commit(buckets.beaconHalos, new THREE.PlaneGeometry(1, 1), materials.beaconHaloMat, 'inst-beacon-halos');
+  commit(buckets.obsHalos, new THREE.PlaneGeometry(1, 1), materials.obsHaloMat, 'inst-obs-halos');
   commit(buckets.cablesWhite, new THREE.CylinderGeometry(1, 1, 1, 6), materials.cableMat, 'inst-cables');
   commit(buckets.cableAnchors, new THREE.CylinderGeometry(1, 1, 1, 6), materials.darkSteelMat, 'inst-cable-anchors');
   commit(buckets.cableAccents, new THREE.CylinderGeometry(1, 1, 1, 6), materials.cableAccentMat, 'inst-cable-accents');
@@ -1934,6 +2634,8 @@ function buildInstancedMeshes(
   commit(buckets.pierCaps, new THREE.BoxGeometry(1, 1, 1), materials.concreteDarkMat, 'inst-pier-caps');
   commit(buckets.cutwaters, cutwaterGeo, materials.concreteDarkMat, 'inst-cutwaters');
   commit(buckets.wetCollars, cutwaterGeo.clone(), materials.wetConcreteMat, 'inst-wet-collars');
+  commit(buckets.tideBands, cutwaterGeo.clone(), materials.tideBandMat, 'inst-tide-bands');
+  commit(buckets.pierWaterAO, aoGeo, materials.pierWaterAOMat, 'inst-pier-water-ao');
 
   return g;
 }
@@ -1960,6 +2662,13 @@ export async function loadGoaLandmarks3D(
   const asphalt3 = makeAsphaltTextureSet(3, disposableTextures);
   const concreteFallback = makeConcreteFallbackTexture(disposableTextures);
   const lightPoolTex = makeLightPoolTexture(disposableTextures);
+  const lampHaloTex = makeGaussianGlowTexture([255, 248, 224], [255, 204, 108], [255, 140, 42], 0.9, disposableTextures);
+  const beaconHaloTex = makeGaussianGlowTexture([255, 240, 232], [255, 58, 40], [186, 12, 12], 1.1, disposableTextures);
+  const kerbStripeTex = makeKerbStripeTexture(disposableTextures);
+  const expansionJointTex = makeExpansionJointTexture(disposableTextures);
+  const bollardStripeTex = makeBollardStripeTexture(disposableTextures);
+  const chevronPlateTex = makeChevronPlateTexture(disposableTextures);
+  const pierWaterAOTex = makePierWaterAOTexture(disposableTextures);
   const atalSignTex = makeHighwaySignTexture('ATAL SETU', 'PORVORIM  |  MAPUSA  |  MUMBAI', 'NH 66', disposableTextures);
   const zuariSignTex = makeHighwaySignTexture('NEW ZUARI', 'VASCO  |  AIRPORT  |  MARGAO', 'NH 66', disposableTextures);
   const waterfallTex = makeWaterfallTexture();
@@ -1997,12 +2706,61 @@ export async function loadGoaLandmarks3D(
     side: THREE.DoubleSide,
   });
   const wetConcreteMat = new THREE.MeshStandardMaterial({
-    color: 0x5c666e,
+    color: 0x3b464d,
     map: concreteFallback,
-    roughness: 0.42,
-    metalness: 0.14,
-    envMapIntensity: 0.85,
+    roughness: 0.24,
+    metalness: 0.18,
+    envMapIntensity: 1.25,
     side: THREE.DoubleSide,
+  });
+  const tideBandMat = new THREE.MeshStandardMaterial({
+    color: 0x222d31,
+    roughness: 0.18,
+    metalness: 0.24,
+    envMapIntensity: 1.32,
+    side: THREE.DoubleSide,
+  });
+  const pierWaterAOMat = new THREE.MeshBasicMaterial({
+    map: pierWaterAOTex,
+    color: 0xffd8be,
+    transparent: true,
+    opacity: 0.76,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+    side: THREE.DoubleSide,
+  });
+  const kerbStripeMat = new THREE.MeshStandardMaterial({
+    map: kerbStripeTex,
+    roughness: 0.88,
+    metalness: 0.02,
+    envMapIntensity: 0.4,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const jointMat = new THREE.MeshStandardMaterial({
+    map: expansionJointTex,
+    roughness: 0.36,
+    metalness: 0.78,
+    envMapIntensity: 0.9,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  const bollardMat = new THREE.MeshStandardMaterial({
+    map: bollardStripeTex,
+    roughness: 0.42,
+    metalness: 0.12,
+    envMapIntensity: 0.55,
+  });
+  const chevronPanelMat = new THREE.MeshStandardMaterial({
+    map: chevronPlateTex,
+    roughness: 0.35,
+    metalness: 0.15,
+    envMapIntensity: 0.6,
   });
   const pylonWhiteMat = new THREE.MeshStandardMaterial({
     color: 0xfafbfc,
@@ -2057,6 +2815,9 @@ export async function loadGoaLandmarks3D(
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
+  const lampHaloMat = createGlowBillboardMaterial(lampHaloTex, 0.44, 0xffe4bc);
+  const beaconHaloMat = createGlowBillboardMaterial(beaconHaloTex, 0.55, 0xffffff);
+  const obsHaloMat = createGlowBillboardMaterial(lampHaloTex, 0.22, 0xffd28a);
   const pylonAccentMat = new THREE.MeshStandardMaterial({
     color: 0xbae6fd,
     emissive: 0x38bdf8,
@@ -2112,6 +2873,10 @@ export async function loadGoaLandmarks3D(
   const refs: LightingRefs = {
     lampMat,
     lampPoolMat,
+    lampHaloMat,
+    beaconHaloMat,
+    obsHaloMat,
+    pierWaterAOMat,
     pylonAccentMat,
     cableAccentMat,
     beaconMat,
@@ -2126,6 +2891,7 @@ export async function loadGoaLandmarks3D(
 
   const deckSegs: BridgeDeckSeg[] = [];
   const buckets = createInstanceBuckets();
+  const kerbCollector = createRibbonCollector();
 
   // 1. Load real OSM Goa bridges (Atal Setu, New Zuari, Mandovi, Old Zuari, Siolim, Colvale, Canacona)
   try {
@@ -2143,11 +2909,13 @@ export async function loadGoaLandmarks3D(
             loc,
             deckSegs,
             buckets,
+            kerbCollector,
             {
               asphaltMat,
               concreteMat,
               concreteDarkMat,
               wetConcreteMat,
+              tideBandMat,
               pylonWhiteMat,
               steelMat,
               darkSteelMat,
@@ -2166,11 +2934,13 @@ export async function loadGoaLandmarks3D(
             loc,
             deckSegs,
             buckets,
+            kerbCollector,
             {
               asphaltMat: asphalt3Mat,
               concreteMat,
               concreteDarkMat,
               wetConcreteMat,
+              tideBandMat,
               pylonWhiteMat,
               steelMat,
               darkSteelMat,
@@ -2191,6 +2961,7 @@ export async function loadGoaLandmarks3D(
             loc,
             deckSegs,
             buckets,
+            kerbCollector,
             {
               asphaltMat: s.style === 'concrete_viaduct' ? asphalt3Mat : asphaltMat,
               concreteMat,
@@ -2201,16 +2972,26 @@ export async function loadGoaLandmarks3D(
           ),
         );
       }
+      const kerbMesh = buildKerbStripesMesh(kerbCollector, kerbStripeMat);
+      if (kerbMesh) rootGroup.add(kerbMesh);
       rootGroup.add(
         buildInstancedMeshes(buckets, {
           concreteDarkMat,
           wetConcreteMat,
+          tideBandMat,
+          pierWaterAOMat,
           steelMat,
           darkSteelMat,
+          jointMat,
+          bollardMat,
+          chevronPanelMat,
           cableMat,
           cableAccentMat,
           lampMat,
           lampPoolMat,
+          lampHaloMat,
+          beaconHaloMat,
+          obsHaloMat,
         }),
       );
     }
@@ -2273,13 +3054,29 @@ export async function loadGoaLandmarks3D(
   fill.position.set(180, 160, -140);
   scene.add(hemi, sun, fill);
 
+  let beaconHaloBase = 0.55;
   const applyLightingToScenes = (tod: TimeOfDay) => {
     const isNight = tod === 'night';
     const isSunset = tod === 'sunset';
     const isDawn = tod === 'dawn';
+    const showHalos = tod !== 'noon';
     refs.lampMat.emissiveIntensity = isNight ? 3.2 : isSunset ? 2.2 : isDawn ? 1.5 : 0.25;
     refs.lampPoolMat.opacity = isNight ? 0.8 : isSunset ? 0.52 : isDawn ? 0.28 : 0.0;
-    refs.lampPoolMat.visible = tod !== 'noon';
+    refs.lampPoolMat.visible = showHalos;
+    refs.lampHaloMat.visible = showHalos;
+    refs.lampHaloMat.uniforms.uOpacity.value = isNight ? 0.78 : isSunset ? 0.44 : isDawn ? 0.24 : 0.0;
+    (refs.lampHaloMat.uniforms.uColor.value as THREE.Color).setHex(
+      isNight ? 0xfff0cf : isSunset ? 0xffe0b2 : 0xffd7be,
+    );
+    refs.beaconHaloMat.visible = showHalos;
+    beaconHaloBase = isNight ? 0.92 : isSunset ? 0.55 : isDawn ? 0.34 : 0.0;
+    refs.beaconHaloMat.uniforms.uOpacity.value = beaconHaloBase;
+    refs.obsHaloMat.visible = showHalos;
+    refs.obsHaloMat.uniforms.uOpacity.value = isNight ? 0.42 : isSunset ? 0.22 : isDawn ? 0.14 : 0.0;
+    refs.pierWaterAOMat.opacity = isNight ? 0.9 : isSunset ? 0.76 : isDawn ? 0.68 : 0.56;
+    refs.pierWaterAOMat.color.setHex(
+      isNight ? 0x526b84 : isSunset ? 0xffd8be : isDawn ? 0xdde8ff : 0xf4faff,
+    );
     refs.pylonAccentMat.emissiveIntensity = isNight ? 2.5 : isSunset ? 1.45 : isDawn ? 0.85 : 0.1;
     refs.cableAccentMat.emissiveIntensity = isNight ? 1.9 : isSunset ? 0.55 : isDawn ? 0.35 : 0.05;
     refs.observatoryGlassMat.emissiveIntensity = isNight ? 0.65 : isSunset ? 0.35 : isDawn ? 0.2 : 0.04;
@@ -2296,8 +3093,13 @@ export async function loadGoaLandmarks3D(
       beam.rotation.y = elapsed * 0.7;
       beam.visible = tod !== 'noon';
     }
-    const pulse = 1.1 + Math.pow(Math.max(0, Math.sin(elapsed * 3.4)), 2) * 2.8;
+    const pulse01 = Math.pow(Math.max(0, Math.sin(elapsed * 3.4)), 2);
+    const pulse = 1.1 + pulse01 * 2.8;
     refs.beaconMat.emissiveIntensity = pulse;
+    if (tod !== 'noon') {
+      refs.beaconHaloMat.uniforms.uScale.value = 0.78 + pulse01 * 0.58;
+      refs.beaconHaloMat.uniforms.uOpacity.value = beaconHaloBase * (0.48 + pulse01 * 0.72);
+    }
 
     // Gentle programmable festival LED shimmer along Atal Setu cable accent collars at sunset/night
     if (tod === 'night' || tod === 'sunset') {

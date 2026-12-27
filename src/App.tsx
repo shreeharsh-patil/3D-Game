@@ -43,6 +43,7 @@ import {
   Play,
   Layers,
   Rotate3d,
+  Megaphone,
 } from 'lucide-react';
 import { GoaRealEngine } from './game/GoaRealEngine';
 import { Minimap } from './components/Minimap';
@@ -64,6 +65,7 @@ import type {
   GameHudState,
   LeaderboardRun,
   MapStyleMode,
+  RoadSurface,
   SavedRouteRecord,
   TimeOfDay,
   VehicleId,
@@ -99,6 +101,44 @@ const INITIAL_HUD: GameHudState = {
   majorRoadCount: 0,
   minorRoadCount: 0,
 };
+
+const COMPASS_LABELS: Record<number, string> = {
+  0: 'N',
+  45: 'NE',
+  90: 'E',
+  135: 'SE',
+  180: 'S',
+  225: 'SW',
+  270: 'W',
+  315: 'NW',
+};
+const COMPASS_TICKS: number[] = Array.from({ length: 24 }, (_, i) => i * 15);
+const CARDINALS_8 = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+
+const RPM_SEGMENTS = 18;
+const RPM_ARC_RADIUS = 30;
+const RPM_ARC_CIRCUMFERENCE = Math.PI * RPM_ARC_RADIUS; // 180° semicircle
+
+const SURFACE_META: Record<RoadSurface, { label: string; className: string }> = {
+  asphalt: { label: 'ASPHALT', className: 'surface-asphalt' },
+  bridge: { label: 'BRIDGE DECK', className: 'surface-bridge' },
+  sand: { label: 'BEACH SAND', className: 'surface-sand' },
+  cobble: { label: 'COBBLE', className: 'surface-cobble' },
+  offroad: { label: 'OFF-ROAD', className: 'surface-offroad' },
+};
+
+function getCardinalLabel(deg: number): string {
+  const norm = ((deg % 360) + 360) % 360;
+  return CARDINALS_8[Math.round(norm / 45) % 8];
+}
+
+function formatGearLabel(gear: number | undefined, flightMode: boolean): string {
+  if (flightMode) return 'F';
+  const g = gear ?? 1;
+  if (g < 0) return 'R';
+  if (g === 0) return 'N';
+  return String(Math.min(6, Math.round(g)));
+}
 
 function formatTime(ms: number): string {
   const s = Math.max(0, ms / 1000);
@@ -137,6 +177,37 @@ export function App() {
   const [finishedRun, setFinishedRun] = useState<{ status: ChallengeStatus; vehicle: VehicleId } | null>(null);
   const [savingRun, setSavingRun] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
+  const [gearPulse, setGearPulse] = useState(false);
+  const [hornPulse, setHornPulse] = useState(false);
+  const prevGearRef = useRef<string>('1');
+  const hornTimerRef = useRef<number | null>(null);
+
+  const gearLabel = formatGearLabel(hud.gear, hud.flightMode);
+
+  useEffect(() => {
+    if (prevGearRef.current !== gearLabel) {
+      prevGearRef.current = gearLabel;
+      setGearPulse(true);
+      const t = window.setTimeout(() => setGearPulse(false), 240);
+      return () => window.clearTimeout(t);
+    }
+  }, [gearLabel]);
+
+  useEffect(() => {
+    return () => {
+      if (hornTimerRef.current !== null) window.clearTimeout(hornTimerRef.current);
+    };
+  }, []);
+
+  const handleHorn = useCallback(() => {
+    (engineRef.current as unknown as { playHorn?: () => void })?.playHorn?.();
+    setHornPulse(true);
+    if (hornTimerRef.current !== null) window.clearTimeout(hornTimerRef.current);
+    hornTimerRef.current = window.setTimeout(() => {
+      setHornPulse(false);
+      hornTimerRef.current = null;
+    }, 220);
+  }, []);
 
   useEffect(() => {
     normalizeLocalhostForAuth();
@@ -413,6 +484,18 @@ export function App() {
 
   const standaloneUrl = typeof window !== 'undefined' ? window.location.href : '#';
 
+  const normHeading = ((Math.round(hud.headingDeg) % 360) + 360) % 360;
+  const cardinal = getCardinalLabel(normHeading);
+  const rpm = Math.max(0, Math.min(1, hud.rpm ?? 0));
+  const activeRpmSegments = Math.round(rpm * RPM_SEGMENTS);
+  const isRedline = !hud.flightMode && rpm >= 0.88;
+  const rpmArcOffset = RPM_ARC_CIRCUMFERENCE * (1 - rpm);
+  const surfaceInfo = hud.flightMode
+    ? { label: 'AIRBORNE', className: 'surface-air' }
+    : hud.surface
+      ? SURFACE_META[hud.surface]
+      : null;
+
   return (
     <div className="app-shell">
       <div
@@ -553,6 +636,36 @@ export function App() {
 
       {activeTab === 'drive' && hud.started && (
         <>
+          <div
+            className="hud-compass glass-panel"
+            aria-label={`Heading ${normHeading} degrees ${cardinal}`}
+          >
+            <div className="compass-tape">
+              <div className="compass-caret" />
+              {COMPASS_TICKS.map((tickDeg) => {
+                const delta = ((tickDeg - normHeading + 540) % 360) - 180;
+                if (Math.abs(delta) > 72) return null;
+                const label = COMPASS_LABELS[tickDeg];
+                const isNorth = tickDeg === 0;
+                const isCardinal = label !== undefined && label.length === 1;
+                return (
+                  <div
+                    key={tickDeg}
+                    className={`compass-tick ${label ? 'labeled' : ''} ${isNorth ? 'north' : ''} ${isCardinal ? 'cardinal' : ''}`}
+                    style={{ left: `calc(50% + ${(delta * 1.48).toFixed(1)}px)` }}
+                  >
+                    <span className="compass-tick-mark" />
+                    {label && <span className="compass-tick-label">{label}</span>}
+                  </div>
+                );
+              })}
+            </div>
+            <div className="compass-readout">
+              <span className="compass-deg">{normHeading.toString().padStart(3, '0')}°</span>
+              <span className="compass-card">{cardinal}</span>
+            </div>
+          </div>
+
           <div className="hud-location glass-panel">
             <span className="hud-place">{hud.nearestPlace}</span>
             <span className="hud-road">
@@ -597,16 +710,75 @@ export function App() {
           {hud.toast && <div className="hud-toast">{hud.toast}</div>}
 
           <div className="hud-bottom-left">
-            <div className="speedometer glass-panel">
-              <span className="speed-val">{hud.speedKmh}</span>
-              <span className="speed-unit">{hud.flightMode ? 'km/h fly' : 'km/h'}</span>
+            <div className={`speedometer glass-panel ${isRedline ? 'redline' : ''} ${hud.drifting ? 'is-drifting' : ''}`}>
+              <div className="rpm-bar" aria-label={`RPM ${Math.round(rpm * 100)}%`}>
+                {Array.from({ length: RPM_SEGMENTS }, (_, idx) => {
+                  const zone = idx >= 14 ? 'red' : idx >= 10 ? 'amber' : 'emerald';
+                  const lit = idx < activeRpmSegments;
+                  return (
+                    <span
+                      key={idx}
+                      className={`rpm-seg ${zone} ${lit ? 'lit' : ''}`}
+                    />
+                  );
+                })}
+              </div>
+
+              <div className="speedo-main">
+                <div
+                  className={`gear-badge ${gearPulse ? 'shift-pulse' : ''} ${gearLabel === 'R' ? 'is-reverse' : ''} ${gearLabel === 'N' ? 'is-neutral' : ''} ${isRedline ? 'is-redline' : ''}`}
+                  aria-label={`Gear ${gearLabel}`}
+                >
+                  <span className="gear-label">GEAR</span>
+                  <span className="gear-val">{gearLabel}</span>
+                </div>
+
+                <div className="speedo-center">
+                  <svg className="rpm-arc-svg" viewBox="0 0 72 40" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="goaRpmArcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                        <stop offset="0%" stopColor="#10b981" />
+                        <stop offset="60%" stopColor="#f59e0b" />
+                        <stop offset="100%" stopColor="#ef4444" />
+                      </linearGradient>
+                    </defs>
+                    <path
+                      d="M 6 36 A 30 30 0 0 1 66 36"
+                      className="rpm-arc-track"
+                    />
+                    <path
+                      d="M 6 36 A 30 30 0 0 1 66 36"
+                      className="rpm-arc-fill"
+                      stroke="url(#goaRpmArcGrad)"
+                      strokeDasharray={RPM_ARC_CIRCUMFERENCE}
+                      strokeDashoffset={rpmArcOffset}
+                    />
+                  </svg>
+                  <div className="speed-readout">
+                    <span className="speed-val">{hud.speedKmh}</span>
+                    <span className="speed-unit">{hud.flightMode ? 'km/h fly' : 'km/h'}</span>
+                  </div>
+                </div>
+
+                {(surfaceInfo || hud.drifting || hud.autopilot) && (
+                  <div className="telemetry-chips">
+                    {hud.drifting && <span className="status-chip chip-drift">DRIFT</span>}
+                    {hud.autopilot && !hud.flightMode && <span className="status-chip chip-cruise">CRUISE</span>}
+                    {surfaceInfo && (
+                      <span className={`status-chip ${surfaceInfo.className}`}>{surfaceInfo.label}</span>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
+
             <div className="hud-submetrics glass-panel">
               <span>{hud.totalDistanceKm.toFixed(1)} km</span>
               <span>· {hud.discoveredIds.length}/{landmarks.length} spots</span>
               <span>· {(hud.majorRoadCount + hud.minorRoadCount).toLocaleString()} roads</span>
               <span>· {hud.fps} fps</span>
             </div>
+
             <div className="dock-row">
               <div className="dock-pill glass-panel">
                 {(
@@ -666,6 +838,7 @@ export function App() {
                   title="Cycle camera (C)"
                 >
                   <Camera size={14} />
+                  <span className="dock-key">C</span>
                 </button>
                 <button
                   id="btn-showcase"
@@ -674,8 +847,27 @@ export function App() {
                   title="3D Orbit Showcase: Car · Atal Setu · New Zuari (V)"
                 >
                   <Rotate3d size={14} />
+                  <span className="dock-key">V</span>
+                </button>
+                <button
+                  id="btn-horn"
+                  className={`pill-btn horn-btn ${hornPulse ? 'is-honking' : ''}`}
+                  onClick={handleHorn}
+                  title="Honk horn (H)"
+                  aria-label="Honk horn"
+                >
+                  <Megaphone size={14} />
+                  <span className="dock-key">H</span>
                 </button>
               </div>
+            </div>
+
+            <div className="hud-keyhints" aria-label="Keyboard shortcuts">
+              <span><kbd>V</kbd> Showcase</span>
+              <span><kbd>F</kbd> Explore</span>
+              <span><kbd>C</kbd> Camera</span>
+              <span><kbd>P</kbd> Cruise</span>
+              <span><kbd>H</kbd> Horn</span>
             </div>
           </div>
 

@@ -88,6 +88,8 @@ export interface ChallengeStatus {
   avgSpeedKmh: number;
 }
 
+export type RoadSurface = 'asphalt' | 'bridge' | 'sand' | 'cobble' | 'offroad';
+
 export interface GameHudState {
   ready: boolean;
   started: boolean;
@@ -117,6 +119,14 @@ export interface GameHudState {
   fps: number;
   majorRoadCount: number;
   minorRoadCount: number;
+  /** Optional transmission telemetry: -1 reverse, 0 neutral, 1..6 forward */
+  gear?: number;
+  /** Optional normalized engine RPM (0..1) */
+  rpm?: number;
+  /** Optional active road/terrain surface under wheels */
+  surface?: RoadSurface;
+  /** Optional flag when vehicle tires are slipping/drifting */
+  drifting?: boolean;
 }
 
 export interface LeaderboardRun {

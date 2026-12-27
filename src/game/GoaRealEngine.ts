@@ -18,9 +18,13 @@ import {
   findNearestRoadSnap,
   loadGoaWorld,
 } from './goaData';
-import { buildVehicle, type VehicleRig } from './vehicles';
+import { buildVehicle, createVehicleFxSystem, type VehicleFxSystem, type VehicleRig } from './vehicles';
 import { loadGoaLandmarks3D, type GoaLandmarksController } from './goaLandmarks3D';
 import { loadGoaMonuments3D, type GoaMonumentsController } from './goaMonuments3D';
+import { loadGoaWaterAtmosphere3D, type WaterAtmosphereController } from './goaWaterAtmosphere3D';
+import { loadGoaTraffic3D, type GoaTrafficController } from './goaTraffic3D';
+import { loadGoaDistricts3D, type GoaDistrictsController } from './goaDistricts3D';
+import { createGoanFacadePattern, getGoanFacadeImageId } from './goaBuildingTextures';
 import { CoastalAudio } from './audio';
 import { getFeaturedLandmarks, matchPlace, ROUTE_CHALLENGES } from './challenges';
 import type {
@@ -30,6 +34,7 @@ import type {
   GameHudState,
   GoaPlace,
   MapStyleMode,
+  RoadSurface,
   TimeOfDay,
   VehicleId,
 } from '../types/goa';
@@ -340,6 +345,7 @@ function buildRealGoaStyle(): StyleSpecification {
         source: 'openmaptiles',
         'source-layer': 'building',
         minzoom: 13.5,
+        maxzoom: 17.6,
         filter: ['!', ['has', 'hide_3d']],
         paint: {
           'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
@@ -421,6 +427,13 @@ export class GoaRealEngine {
   private hdriLoading = new Set<'day' | 'sunset'>();
   private landmarks3D: GoaLandmarksController | null = null;
   private monuments3D: GoaMonumentsController | null = null;
+  private waterAtmosphere3D: WaterAtmosphereController | null = null;
+  private traffic3D: GoaTrafficController | null = null;
+  private districts3D: GoaDistrictsController | null = null;
+  private vehicleFx: VehicleFxSystem | null = null;
+  private loadedFacadeTods = new Set<TimeOfDay>();
+  private anchorOrigin = MercatorCoordinate.fromLngLat([73.83645, 15.502], 0);
+  private anchorMeterUnit = this.anchorOrigin.meterInMercatorCoordinateUnits();
   private sunLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
   private vehicleId: VehicleId = 'roadster';
@@ -437,6 +450,17 @@ export class GoaRealEngine {
   private roadSlopePitch = 0;
   private steerAngle = 0;
   private brakingActive = false;
+  private gear = 1;
+  private prevGear = 1;
+  private rpm = 0.14;
+  private shiftTimer = 0;
+  private surface: RoadSurface = 'asphalt';
+  private drifting = false;
+  private jointDistAccum = 0;
+  private skidAccum = 0;
+  private smokeAccum = 0;
+  private onBridgeActive = false;
+  private currentBridgeName = '';
 
   private started = false;
   private ready = false;
@@ -540,6 +564,7 @@ export class GoaRealEngine {
       this.cycleCamera();
     }
     if (e.code === 'KeyV') this.cycleShowcase();
+    if (e.code === 'KeyH') this.playHorn();
     if (e.code === 'KeyR') {
       this.exitShowcase(false);
       this.resetToNearestRoad();
@@ -630,19 +655,55 @@ export class GoaRealEngine {
         return world.sampleHeight(wp.x, wp.z);
       };
 
-      // Load real-life architectural 3D bridges (Atal Setu, New Zuari, Mandovi, etc.) + monuments in 1 shared scene!
+      const mountIntoLandmarks = (obj: THREE.Object3D | null | undefined) => {
+        if (this.landmarks3D && obj && !obj.parent) {
+          this.landmarks3D.scene.add(obj);
+        }
+      };
+
+      // Load real-life architectural 3D bridges + mount all world-space realism layers in 1 shared Mercator scene!
       loadGoaLandmarks3D(world.places, elevFn)
         .then((ctrl) => {
           if (this.disposed) {
             ctrl.dispose();
             return;
           }
-          if (this.monuments3D && !this.monuments3D.group.parent) {
-            ctrl.scene.add(this.monuments3D.group);
-          }
           this.landmarks3D = ctrl;
+          mountIntoLandmarks(this.waterAtmosphere3D?.group);
+          mountIntoLandmarks(this.districts3D?.group);
+          mountIntoLandmarks(this.monuments3D?.group);
+          mountIntoLandmarks(this.traffic3D?.group);
+          if (!this.vehicleFx) {
+            this.vehicleFx = createVehicleFxSystem(ctrl.scene);
+          }
           this.applyEnvironmentForTod();
           this.map?.triggerRepaint();
+
+          // Start live Goa left-hand traffic AFTER landmarks3D so bridge deck sampling is exact from frame 1!
+          loadGoaTraffic3D(elevFn, ctrl.sampleBridgeDeckHeight)
+            .then((tCtrl) => {
+              if (this.disposed) {
+                tCtrl.dispose();
+                return;
+              }
+              this.traffic3D = tCtrl;
+              mountIntoLandmarks(tCtrl.group);
+              this.map?.triggerRepaint();
+            })
+            .catch((err) => console.warn('3D traffic load error:', err));
+
+          // Load crisp Panaji/Fontainhas/beach districts with bridge-deck avoidance
+          loadGoaDistricts3D(elevFn, ctrl.sampleBridgeDeckHeight)
+            .then((dCtrl) => {
+              if (this.disposed) {
+                dCtrl.dispose();
+                return;
+              }
+              this.districts3D = dCtrl;
+              mountIntoLandmarks(dCtrl.group);
+              this.map?.triggerRepaint();
+            })
+            .catch((err) => console.warn('3D districts load error:', err));
         })
         .catch((err) => console.warn('3D landmarks load error:', err));
 
@@ -653,12 +714,22 @@ export class GoaRealEngine {
             return;
           }
           this.monuments3D = mCtrl;
-          if (this.landmarks3D && !mCtrl.group.parent) {
-            this.landmarks3D.scene.add(mCtrl.group);
-          }
+          mountIntoLandmarks(mCtrl.group);
           this.map?.triggerRepaint();
         })
         .catch((err) => console.warn('3D monuments load error:', err));
+
+      loadGoaWaterAtmosphere3D(elevFn)
+        .then((wCtrl) => {
+          if (this.disposed) {
+            wCtrl.dispose();
+            return;
+          }
+          this.waterAtmosphere3D = wCtrl;
+          mountIntoLandmarks(wCtrl.group);
+          this.map?.triggerRepaint();
+        })
+        .catch((err) => console.warn('3D water/atmosphere load error:', err));
 
       // Spawn cleanly on the open Panaji Mandovi waterfront road looking straight toward Atal Setu!
       const wf = world.latLonToWorld(15.5005, 73.8322);
@@ -1006,11 +1077,57 @@ export class GoaRealEngine {
     if (this.rig.headlightPoolMat) {
       this.rig.headlightPoolMat.opacity = poolOp;
     }
+    if (this.rig.headlightFlareMat) {
+      this.rig.headlightFlareMat.opacity = tod === 'noon' ? 0.0 : tod === 'night' ? 0.72 : 0.42;
+    }
     if (this.rig.taillightGlows) {
       const nextOp = braking ? tailBrakeOp : tailBaseOp;
       this.rig.taillightGlows.visible = nextOp > 0.005;
       if (this.rig.taillightGlowMat) {
         this.rig.taillightGlowMat.opacity = nextOp;
+      }
+    }
+  }
+
+  public playHorn(): void {
+    this.audio.unlock();
+    this.audio.playHorn(this.vehicleId);
+    this.showToast(this.vehicleId === 'scooter' ? 'Beep beep!' : 'Honk!');
+  }
+
+  private latLonToAnchorLocal(lat: number, lon: number): { x: number; z: number } {
+    const m = MercatorCoordinate.fromLngLat([lon, lat], 0);
+    return {
+      x: (m.x - this.anchorOrigin.x) / this.anchorMeterUnit,
+      z: -(m.y - this.anchorOrigin.y) / this.anchorMeterUnit,
+    };
+  }
+
+  private ensureFacadePatternsForTod(map: MapLibreMap, tod: TimeOfDay): void {
+    if (!this.loadedFacadeTods.has(tod)) {
+      for (const v of [0, 1, 2] as const) {
+        const id = getGoanFacadeImageId(tod, v);
+        if (!map.hasImage(id)) {
+          const img = createGoanFacadePattern(tod, v);
+          map.addImage(id, img, { pixelRatio: 1 });
+        }
+      }
+      this.loadedFacadeTods.add(tod);
+    }
+    if (map.getLayer('buildings-3d')) {
+      try {
+        const expr = [
+          'match',
+          ['%', ['abs', ['round', ['coalesce', ['to-number', ['get', 'render_height'], 6], 6]]], 3],
+          0,
+          getGoanFacadeImageId(tod, 0),
+          1,
+          getGoanFacadeImageId(tod, 1),
+          getGoanFacadeImageId(tod, 2),
+        ];
+        map.setPaintProperty('buildings-3d', 'fill-extrusion-pattern', expr as never);
+      } catch {
+        // Fallback to flat Goan color palette if pattern expression rejected
       }
     }
   }
@@ -1139,10 +1256,15 @@ export class GoaRealEngine {
     }
 
     if (map.getLayer('buildings-3d')) {
+      try {
+        map.setLayerZoomRange('buildings-3d', 13.5, 17.6);
+      } catch {
+        // Ignore if style settling
+      }
       map.setPaintProperty(
         'buildings-3d',
         'fill-extrusion-opacity',
-        mode === 'satellite' ? 0.42 : mode === 'terrain' ? 0.72 : 0.9,
+        mode === 'satellite' ? 0.62 : mode === 'terrain' ? 0.82 : 0.92,
       );
       map.setPaintProperty(
         'buildings-3d',
@@ -1153,6 +1275,7 @@ export class GoaRealEngine {
             ? '#dfd4c3'
             : '#e8e2d8',
       );
+      this.ensureFacadePatternsForTod(map, this.timeOfDay);
     }
 
     if (map.getLayer('road-labels')) {
@@ -1242,6 +1365,7 @@ export class GoaRealEngine {
         map.setPaintProperty('hillshade-relief', 'hillshade-highlight-color', p.hillshadeHighlight);
         map.setPaintProperty('hillshade-relief', 'hillshade-shadow-color', p.hillshadeShadow);
       }
+      this.ensureFacadePatternsForTod(map, tod);
       map.triggerRepaint();
     }
     this.emitHud();
@@ -1546,6 +1670,12 @@ export class GoaRealEngine {
 
     this.landmarks3D?.update(this.elapsed, this.timeOfDay);
     this.monuments3D?.update(this.elapsed, this.timeOfDay);
+    const playerLl = this.world ? this.world.worldToLatLon(this.pos.x, this.pos.z) : { lat: INITIAL_LAT, lon: INITIAL_LNG };
+    const localPlayer = this.latLonToAnchorLocal(playerLl.lat, playerLl.lon);
+    this.waterAtmosphere3D?.update(this.elapsed, this.timeOfDay, localPlayer.x, localPlayer.z);
+    this.districts3D?.update(this.elapsed, this.timeOfDay, localPlayer.x, localPlayer.z);
+    this.traffic3D?.update(this.elapsed, this.timeOfDay, this.pos.x, this.pos.z);
+    this.vehicleFx?.update(dt);
 
     if (this.map && this.mapLoaded) {
       if (!this.started) {
@@ -1716,12 +1846,166 @@ export class GoaRealEngine {
     const bridgeY =
       this.landmarks3D?.sampleBridgeDeckHeight(nextLl.lat, nextLl.lon) ??
       this.world.sampleBridgeHeight(cx, cz);
+    this.onBridgeActive = bridgeY !== null;
+    if (bridgeY !== null) {
+      if (Math.hypot(nextLl.lat - 15.5026, nextLl.lon - 73.8371) < 0.009) this.currentBridgeName = 'atal';
+      else if (Math.hypot(nextLl.lat - 15.4115, nextLl.lon - 73.9062) < 0.009) this.currentBridgeName = 'zuari';
+      else this.currentBridgeName = 'other';
+    } else {
+      this.currentBridgeName = '';
+    }
+
+    // Detect road surface for physics drag, audio bed, dust plumes & HUD badge
+    if (bridgeY !== null) {
+      this.surface = 'bridge';
+    } else if (
+      nextLl.lat >= 15.492 &&
+      nextLl.lat <= 15.502 &&
+      nextLl.lon >= 73.822 &&
+      nextLl.lon <= 73.835
+    ) {
+      this.surface = 'cobble';
+    } else if (rawNext <= 3.6 && nextLl.lon < 73.816 && nextLl.lon > 73.72) {
+      this.surface = 'sand';
+    } else if (Math.abs(rawNext) > 2.2 && !this.autopilot && Math.abs(throttle) > 0 && this.currentNearestRoad.length === 0) {
+      this.surface = 'offroad';
+    } else {
+      this.surface = 'asphalt';
+    }
+
+    // Gentle traffic collision push-back against real moving Goa vehicles
+    let resolvedX = cx;
+    let resolvedZ = cz;
+    if (this.traffic3D && !this.autopilot && Math.abs(this.speed) > 1.5) {
+      const obs = this.traffic3D.getTrafficObstacles(cx, cz, 8);
+      for (const o of obs) {
+        const odx = cx - o.x;
+        const odz = cz - o.z;
+        const dist = Math.hypot(odx, odz);
+        const minD = o.radius + (this.vehicleId === 'scooter' ? 0.9 : 1.75);
+        if (dist > 0.01 && dist < minD) {
+          const push = (minD - dist) * 0.55;
+          resolvedX += (odx / dist) * push;
+          resolvedZ += (odz / dist) * push;
+          this.speed *= 0.52;
+          this.bodyPitch += 0.025;
+          this.audio.playJointThump(0.95);
+          break;
+        }
+      }
+    }
+
+    const stepDist = Math.hypot(resolvedX - prevX, resolvedZ - prevZ);
     if (rawNext <= -1.8 && bridgeY === null) {
       this.speed *= -0.25;
     } else {
-      this.totalDistanceKm += Math.hypot(cx - prevX, cz - prevZ) / 1000;
-      this.pos.x = cx;
-      this.pos.z = cz;
+      if (this.surface === 'sand') this.speed *= Math.exp(-0.55 * dt);
+      this.totalDistanceKm += stepDist / 1000;
+      this.pos.x = resolvedX;
+      this.pos.z = resolvedZ;
+    }
+
+    // Bridge expansion-joint rhythmic thump + subtle suspension jounce
+    if (this.onBridgeActive && Math.abs(this.speed) > 6) {
+      const interval = this.currentBridgeName === 'atal' ? 90 : this.currentBridgeName === 'zuari' ? 96 : 68;
+      this.jointDistAccum += stepDist;
+      if (this.jointDistAccum >= interval) {
+        this.jointDistAccum -= interval;
+        this.audio.playJointThump(Math.min(1, Math.abs(this.speed) / Math.max(1, this.rig.maxSpeed)));
+        this.bodyPitch += 0.014;
+      }
+    }
+
+    // Realistic 6-speed automatic gearbox + normalized RPM + upshift backfire pop!
+    const spdAbs = Math.abs(this.speed);
+    const speedFrac = Math.min(1.25, spdAbs / Math.max(1, this.rig.maxSpeed));
+    const maxGears = this.vehicleId === 'scooter' ? 1 : 6;
+    if (this.speed < -0.5) {
+      this.gear = -1;
+      this.rpm = Math.min(0.95, 0.22 + (spdAbs / 28) * 0.7);
+    } else if (spdAbs < 0.8 && Math.abs(throttle) < 0.05) {
+      this.gear = 0;
+      this.rpm = 0.12 + Math.sin(this.elapsed * 7) * 0.012;
+    } else {
+      const gearFloat = Math.min(maxGears - 0.01, Math.max(0, speedFrac * maxGears * 0.92));
+      this.gear = Math.max(1, Math.min(maxGears, Math.floor(gearFloat) + 1));
+      const inGear = gearFloat - Math.floor(gearFloat);
+      this.rpm = Math.max(
+        0.18,
+        Math.min(1.0, (boost && throttle > 0 ? 0.45 : 0.26) + inGear * 0.68 + (throttle > 0 ? 0.08 : -0.06)),
+      );
+    }
+    if (this.gear > this.prevGear && this.gear >= 2 && this.prevGear >= 1 && throttle > 0.2) {
+      this.shiftTimer = 0.12;
+      this.audio.playShiftPop(this.vehicleId);
+      if (this.vehicleFx && this.world) {
+        const ll = this.world.worldToLatLon(this.pos.x, this.pos.z);
+        const locP = this.latLonToAnchorLocal(ll.lat, ll.lon);
+        const bx = -Math.sin(this.yaw) * 2.1;
+        const bz = -Math.cos(this.yaw) * 2.1;
+        this.vehicleFx.emitSmoke(locP.x + bx, this.altM + 0.35, locP.z + bz, bx * 2, 0.3, bz * 2, 'exhaust');
+      }
+    }
+    this.prevGear = this.gear;
+    if (this.shiftTimer > 0) this.shiftTimer = Math.max(0, this.shiftTimer - dt);
+
+    // Drift state, fading skid decals & smoke/sand plumes via pooled VehicleFxSystem
+    this.drifting =
+      (braking && spdAbs > 10) ||
+      (Math.abs(steerInput) > 0.65 && spdAbs > 38 && this.surface !== 'sand');
+    const slipAmt = this.drifting
+      ? Math.min(1, braking ? 0.9 : 0.48 + Math.abs(steerInput) * 0.3)
+      : this.surface === 'sand' && spdAbs > 8
+        ? 0.35
+        : 0;
+
+    if (this.vehicleFx && this.world && spdAbs > 5) {
+      const rearDist = this.vehicleId === 'scooter' ? 0.55 : 1.45;
+      const trackHalf = this.vehicleId === 'scooter' ? 0 : 0.85;
+      const ll = this.world.worldToLatLon(this.pos.x, this.pos.z);
+      const locP = this.latLonToAnchorLocal(ll.lat, ll.lon);
+      // Anchor local space: yaw=0 -> North (+Z forward in anchor? Wait: -cos(yaw) in world -Z -> +Z North in anchor!)
+      const fwdAX = Math.sin(this.yaw);
+      const fwdAZ = Math.cos(this.yaw);
+      const rightAX = Math.cos(this.yaw);
+      const rightAZ = -Math.sin(this.yaw);
+      const backX = locP.x - fwdAX * rearDist;
+      const backZ = locP.z - fwdAZ * rearDist;
+
+      if (this.drifting) {
+        this.skidAccum += dt;
+        if (this.skidAccum >= 0.045) {
+          this.skidAccum = 0;
+          const sides = trackHalf > 0 ? [-trackHalf, trackHalf] : [0];
+          for (const s of sides) {
+            this.vehicleFx.addSkidMark(
+              backX + rightAX * s,
+              this.altM + 0.05,
+              backZ + rightAZ * s,
+              this.yaw,
+              this.vehicleId === 'scooter' ? 0.16 : 0.28,
+              0.52,
+            );
+          }
+        }
+      }
+      if (this.drifting || (this.surface === 'sand' && spdAbs > 10)) {
+        this.smokeAccum += dt;
+        if (this.smokeAccum >= 0.06) {
+          this.smokeAccum = 0;
+          const kind = this.surface === 'sand' ? 'sand' : 'tire';
+          const s = trackHalf > 0 ? (Math.random() > 0.5 ? trackHalf : -trackHalf) : 0;
+          this.vehicleFx.emitSmoke(
+            backX + rightAX * s,
+            this.altM + 0.16,
+            backZ + rightAZ * s,
+            -fwdAX * 1.4 + (Math.random() - 0.5) * 0.8,
+            0.55 + Math.random() * 0.35,
+            -fwdAZ * 1.4 + (Math.random() - 0.5) * 0.8,
+            kind,
+          );
+        }
+      }
     }
 
     const targetAlt = this.computeAltitudeM(this.pos.x, this.pos.z);
@@ -1761,7 +2045,16 @@ export class GoaRealEngine {
     for (let i = 0; i < this.rig.frontWheelSteer.length; i++) {
       this.rig.frontWheelSteer[i].rotation.y = this.rig.isRealGlb ? this.steerAngle : -this.steerAngle;
     }
-    this.audio.updateEngine(Math.abs(this.speed) / this.rig.maxSpeed, boost && throttle > 0, true);
+    const coastalMix = Math.max(0, Math.min(1, 1 - Math.max(0, nextLl.lon - 73.79) / 0.08));
+    this.audio.updateEngine(Math.abs(this.speed) / this.rig.maxSpeed, boost && throttle > 0, true, {
+      vehicle: this.vehicleId,
+      rpm: this.rpm,
+      gear: this.gear,
+      throttle: Math.max(0, throttle),
+      slip: slipAmt,
+      surface: this.surface,
+      coastalMix,
+    });
 
     // True 3D chase camera anchored to exact vehicle elevation (stays locked on Atal Setu / New Zuari / hills!)
     const speedRatio = Math.min(1, Math.abs(this.speed) / 145);
@@ -1919,6 +2212,10 @@ export class GoaRealEngine {
       fps: this.currentFps,
       majorRoadCount: this.world?.majorRoads.length ?? 0,
       minorRoadCount: this.world?.minorRoads.length ?? 0,
+      gear: this.gear,
+      rpm: this.rpm,
+      surface: this.surface,
+      drifting: this.drifting,
     });
   }
 
@@ -1933,6 +2230,14 @@ export class GoaRealEngine {
     this.container.removeEventListener('wheel', this.handleWheel);
     this.container.style.cursor = '';
     this.audio.dispose();
+    this.vehicleFx?.dispose();
+    this.vehicleFx = null;
+    this.traffic3D?.dispose();
+    this.traffic3D = null;
+    this.districts3D?.dispose();
+    this.districts3D = null;
+    this.waterAtmosphere3D?.dispose();
+    this.waterAtmosphere3D = null;
     this.monuments3D?.dispose();
     this.monuments3D = null;
     this.landmarks3D?.dispose();
