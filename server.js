@@ -274,10 +274,20 @@ app.use(
     },
   }),
 );
-app.use(express.static(distDir, { maxAge: '1h' }));
+app.use(
+  express.static(distDir, {
+    maxAge: '1h',
+    setHeaders(res, filePath) {
+      if (filePath.endsWith('index.html')) {
+        res.setHeader('Cache-Control', 'no-store');
+      }
+    },
+  }),
+);
 
 app.use((req, res, next) => {
   if (req.method !== 'GET' || req.path.startsWith('/api/')) return next();
+  res.setHeader('Cache-Control', 'no-store');
   return res.sendFile(path.join(distDir, 'index.html'), (err) => {
     if (err) next(err);
   });
