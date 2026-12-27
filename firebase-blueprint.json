@@ -1,0 +1,90 @@
+{
+  "entities": {
+    "RouteRun": {
+      "title": "Route Run Leaderboard Entry",
+      "description": "Server-verified personal-best Goa route challenge time written exclusively by the backend Admin SDK.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Firebase Auth UID", "maxLength": 128 },
+        "playerName": { "type": "string", "description": "Public display name", "maxLength": 40 },
+        "routeId": {
+          "type": "string",
+          "description": "Curated Goa challenge ID",
+          "pattern": "^(panaji-baga|old-goa-heritage|atal-mapusa|margao-palolem|ponda-dudhsagar)$"
+        },
+        "routeTitle": { "type": "string", "description": "Canonical route title", "maxLength": 80 },
+        "vehicle": { "type": "string", "description": "Vehicle used", "pattern": "^(roadster|scooter|suv)$" },
+        "timeMs": { "type": "integer", "description": "Server-measured elapsed run time in ms" },
+        "distanceKm": { "type": "number", "description": "Canonical measured route distance in km" },
+        "avgSpeedKmh": { "type": "number", "description": "Server-computed average speed in km/h" },
+        "createdAt": { "type": "integer", "description": "Server epoch ms timestamp" }
+      },
+      "required": ["ownerId", "playerName", "routeId", "routeTitle", "vehicle", "timeMs", "distanceKm", "avgSpeedKmh", "createdAt"]
+    },
+    "ChallengeSession": {
+      "title": "Active Challenge Session",
+      "description": "Server-only challenge start record used to verify elapsed times and vehicle binding before leaderboard writes.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "routeId": {
+          "type": "string",
+          "pattern": "^(panaji-baga|old-goa-heritage|atal-mapusa|margao-palolem|ponda-dudhsagar)$"
+        },
+        "vehicle": { "type": "string", "pattern": "^(roadster|scooter|suv)$" },
+        "startedAtMs": { "type": "integer" }
+      },
+      "required": ["ownerId", "routeId", "vehicle", "startedAtMs"]
+    },
+    "SavedRoute": {
+      "title": "Saved Custom Route",
+      "description": "Private Goa GPS route bookmark saved by an authenticated player.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 64 },
+        "fromName": { "type": "string", "maxLength": 48 },
+        "toName": { "type": "string", "maxLength": 48 },
+        "fromX": { "type": "number" },
+        "fromZ": { "type": "number" },
+        "toX": { "type": "number" },
+        "toZ": { "type": "number" },
+        "distanceKm": { "type": "number" },
+        "createdAt": { "type": "object", "description": "Firestore Timestamp populated by serverTimestamp()" }
+      },
+      "required": ["ownerId", "title", "fromName", "toName", "fromX", "fromZ", "toX", "toZ", "distanceKm", "createdAt"]
+    },
+    "PlayerProfile": {
+      "title": "Player Exploration Progress",
+      "description": "Private exploration record for a signed-in Goa 3D driver.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 40 },
+        "totalDistanceKm": { "type": "number" },
+        "discoveredLandmarks": { "type": "array", "description": "Up to 40 unique non-blank strings <= 64 chars" },
+        "preferredVehicle": { "type": "string", "pattern": "^(roadster|scooter|suv)$" },
+        "updatedAt": { "type": "object", "description": "Firestore Timestamp populated by serverTimestamp()" }
+      },
+      "required": ["ownerId", "displayName", "totalDistanceKm", "discoveredLandmarks", "preferredVehicle", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/runs/{runId}": {
+      "schema": "RouteRun",
+      "description": "Public leaderboard runs (server-written via Admin SDK, owner delete)"
+    },
+    "/challengeSessions/{userId}": {
+      "schema": "ChallengeSession",
+      "description": "Server-only active challenge timestamps"
+    },
+    "/savedRoutes/{routeId}": {
+      "schema": "SavedRoute",
+      "description": "Owner-private bookmarked Goa GPS routes"
+    },
+    "/players/{userId}": {
+      "schema": "PlayerProfile",
+      "description": "Owner-private driver exploration profile and discovered landmarks"
+    }
+  }
+}

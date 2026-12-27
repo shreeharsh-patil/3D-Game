@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "zealous-bonfire-rtpdm",
+    "production": "zealous-bonfire-rtpdm"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "bounds": {
+    "latMin": 14.87,
+    "latMax": 15.82,
+    "lonMin": 73.65,
+    "lonMax": 74.38
+  },
+  "origin": {
+    "lat": 15.4989,
+    "lon": 73.8278,
+    "mPerDegLat": 110650.0,
+    "mPerDegLon": 107271.91317075327
+  },
+  "world": {
+    "width": 78308.5,
+    "depth": 105117.5,
+    "xMin": -19072.9,
+    "xMax": 59235.6,
+    "zMin": -35529.7,
+    "zMax": 69587.8
+  },
+  "dem": {
+    "width": 512,
+    "height": 680,
+    "scale": 0.1,
+    "minElev": -222.0,
+    "maxElev": 1014.6,
+    "file": "/data/goa-dem.bin",
+    "texture": "/data/goa-terrain.webp",
+    "minimap": "/data/goa-minimap.webp"
+  },
+  "source": "AWS Open Data Terrarium DEM Tiles (SRTM/GMTED/ETOPO)"
+}
