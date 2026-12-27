@@ -7,7 +7,12 @@ Drive and fly across **exact, real-world Goa** from Tiracol to Palolem and Dudhs
 - **Real Sub-Meter Satellite Imagery (`Satellite` mode):** Streams live **Esri World Imagery** draped onto real 3D elevation terrain — real Panaji terracotta roofs, real Atal Setu & Zuari bridges, real Baga/Calangute/Palolem beaches, and real Western Ghats forests.
 - **Real 3D Extruded Buildings & Road Labels:** Streams **OpenFreeMap** vector tiles (`building-3d`, `transportation_name`, `place`) with real building footprints, heights, road names, and highway shields.
 - **Real 3D Elevation Terrain:** Live **AWS Open Data Terrarium DEM** (`exaggeration: 1.45`) with topographic contour/hillshade relief in `Terrain` mode and clean vector architecture in `Map 3D` mode.
-- **Sculpted 3D Vehicles Embedded Directly in the Map:** Three.js `CustomLayerInterface` renders clearcoat-painted **Coastal Roadster GT**, **Goan Scooter**, and **Beach 4×4 SUV** models with alloy spoke wheels and soft contact shadows directly on the real roads.
+- **Sculpted Real 3D Vehicles Embedded Directly in the Map:** Three.js `CustomLayerInterface` with `PMREMGenerator` / `RoomEnvironment` PBR reflections renders a real Draco-compressed **Ferrari 458 Italia** `.glb` model (with spinning & steering wheels, Rosso Corsa clearcoat paint, chrome rims, and dynamic LED headlights/brake lights) plus refined **Goan Vespa Scooter** and **Beach 4×4 SUV** models directly on the real roads.
+- **Real-Life Architectural 3D Goa Bridges & Monuments:** Exact OpenStreetMap GPS polylines (`public/data/goa-bridges.json`, 30 spans) drive full 3D architectural models for:
+  - **Atal Setu** (twin cable-stayed carriageways, 4 central pylons, diagonal fan stay cables, river pile caps, LED accent ribs & aviation beacons)
+  - **New Zuari Bridge** (twin 120m A-frame observatory towers with elliptical glass sky-deck viewing gallery & outer twin-plane stay cables + approach viaducts)
+  - **Old/New Mandovi Bridges, Old Zuari Bridge, Siolim Bridge, Colvale Bridge, Canacona Bypass & Old Patto Bridge** (box-girder decks, hammerhead piers, guardrails & glowing streetlights)
+  - **Goa Heritage Monuments** at exact GPS coordinates: **Fort Aguada & Lighthouse** (rotating volumetric beam), **Basilica of Bom Jesus**, **Se Cathedral** (Golden Bell tower), **Reis Magos / Cabo de Rama / Terekhol Forts**, and animated **Dudhsagar Falls** with its arched railway viaduct!
 - **Complete Goa A* GPS Routing & Challenges:** Local bundled graph built from **3,718** major/bridge road ways, **21,505** minor/village streets, **225** rivers, and **85** verified OpenStreetMap Goa places powers instant real-road routing, Auto-Cruise, and 5 checkpoint time trials.
 - **Google Maps Terrain Tab:** Dedicated standalone view using `@vis.gl/react-google-maps` (`mapTypeId="terrain"`).
 
@@ -32,11 +37,12 @@ npm run build
 npm start              # serves dist/ + /api/* on http://localhost:8080
 ```
 
-Push to GitHub and import into **Vercel** — `vercel.json` is preconfigured to build `dist/` and cache `/data/*` assets automatically. (For the optional Google Maps Terrain tab on Vercel, set `VITE_GOOGLE_MAPS_API_KEY` in Vercel Environment Variables and add your Vercel domain to the key's HTTP referrer restrictions.)
+Push to GitHub and import into **Vercel** — `vercel.json` is preconfigured to build `dist/` and cache `/data/*`, `/models/*`, and `/draco/*` assets automatically. (For the optional Google Maps Terrain tab on Vercel, set `VITE_GOOGLE_MAPS_API_KEY` in Vercel Environment Variables and add your Vercel domain to the key's HTTP referrer restrictions.)
 
 ## Data Sources & Attribution
 
 - Satellite imagery & topographic terrain: Esri World Imagery / Esri World Topo (`Esri, Maxar, Earthstar Geographics, USGS`).
-- Vector roads, labels & 3D building footprints: [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) · [OpenFreeMap](https://openfreemap.org/).
+- Vector roads, bridge geometries, labels & 3D building footprints: [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) · [OpenFreeMap](https://openfreemap.org/).
 - 3D elevation DEM tiles: [AWS Open Data Terrain Tiles](https://registry.opendata.aws/terrain-tiles/).
+- 3D vehicle model (`public/models/ferrari.glb` + local Draco decoder): [Three.js examples](https://github.com/mrdoob/three.js) (MIT License).
 - Optional Terrain Map tab: Google Maps JavaScript API (`@vis.gl/react-google-maps`), subject to Google Maps Platform Terms of Service.

@@ -275,6 +275,42 @@ app.use(
   }),
 );
 app.use(
+  '/models',
+  express.static(path.join(distDir, 'models'), {
+    maxAge: '7d',
+    immutable: true,
+    setHeaders(res, filePath) {
+      if (filePath.endsWith('.glb')) {
+        res.setHeader('Content-Type', 'model/gltf-binary');
+      }
+    },
+  }),
+);
+app.use(
+  '/draco',
+  express.static(path.join(distDir, 'draco'), {
+    maxAge: '7d',
+    immutable: true,
+    setHeaders(res, filePath) {
+      if (filePath.endsWith('.wasm')) {
+        res.setHeader('Content-Type', 'application/wasm');
+      }
+    },
+  }),
+);
+app.use(
+  '/workers',
+  express.static(path.join(distDir, 'workers'), {
+    maxAge: '7d',
+    immutable: true,
+    setHeaders(res, filePath) {
+      if (filePath.endsWith('.mjs') || filePath.endsWith('.js')) {
+        res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+      }
+    },
+  }),
+);
+app.use(
   express.static(distDir, {
     maxAge: '1h',
     setHeaders(res, filePath) {

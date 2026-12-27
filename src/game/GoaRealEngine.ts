@@ -1,6 +1,7 @@
 import {
   Map as MapLibreMap,
   MercatorCoordinate,
+  setWorkerUrl,
   type CustomLayerInterface,
   type CustomRenderMethodInput,
   type GeoJSONSource,
@@ -9,6 +10,7 @@ import {
 } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   type GoaWorldData,
   computeGoaRoute,
@@ -16,6 +18,7 @@ import {
   loadGoaWorld,
 } from './goaData';
 import { buildVehicle, type VehicleRig } from './vehicles';
+import { loadGoaLandmarks3D, type GoaLandmarksController } from './goaLandmarks3D';
 import { CoastalAudio } from './audio';
 import { getFeaturedLandmarks, matchPlace, ROUTE_CHALLENGES } from './challenges';
 import type {
@@ -29,9 +32,11 @@ import type {
   VehicleId,
 } from '../types/goa';
 
+setWorkerUrl('/workers/maplibre-gl-worker.mjs');
+
 const TERRAIN_EXAGGERATION = 1.45;
-const INITIAL_LNG = 73.8286;
-const INITIAL_LAT = 15.4994;
+const INITIAL_LNG = 73.8336;
+const INITIAL_LAT = 15.5016;
 
 interface SkyPreset {
   skyColor: string;
@@ -126,7 +131,7 @@ function buildRealGoaStyle(): StyleSpecification {
           'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
         ],
         tileSize: 256,
-        maxzoom: 19,
+        maxzoom: 16,
         attribution: 'Imagery © Esri, Maxar, Earthstar Geographics',
       },
       topo: {
@@ -135,7 +140,7 @@ function buildRealGoaStyle(): StyleSpecification {
           'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
         ],
         tileSize: 256,
-        maxzoom: 19,
+        maxzoom: 16,
         attribution: 'Terrain © Esri, USGS, OpenStreetMap',
       },
       openmaptiles: {
@@ -325,6 +330,8 @@ export class GoaRealEngine {
   private threeScene = new THREE.Scene();
   private threeCamera = new THREE.Camera();
   private threeRenderer: THREE.WebGLRenderer | null = null;
+  private envMapRT: THREE.WebGLRenderTarget | null = null;
+  private landmarks3D: GoaLandmarksController | null = null;
   private sunLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
   private vehicleId: VehicleId = 'roadster';
@@ -366,6 +373,8 @@ export class GoaRealEngine {
   private lastFrame = 0;
   private lastHudEmit = 0;
   private lastPlaceCheck = 0;
+  private lastCamKey = '';
+  private lastAnimRepaint = 0;
   private fpsAccum = 0;
   private fpsFrames = 0;
   private currentFps = 60;
@@ -373,7 +382,6 @@ export class GoaRealEngine {
 
   private modelMatrix = new THREE.Matrix4();
   private projMatrix = new THREE.Matrix4();
-  private rotMat = new THREE.Matrix4();
   private rotXMat = new THREE.Matrix4().makeRotationX(Math.PI / 2);
   private rotYMat = new THREE.Matrix4();
   private tiltMat = new THREE.Matrix4();
@@ -403,7 +411,7 @@ export class GoaRealEngine {
     this.sunLight.position.set(-40, 65, 30);
     this.threeScene.add(this.hemiLight, this.sunLight);
 
-    this.rig = buildVehicle(this.vehicleId);
+    this.rig = buildVehicle(this.vehicleId, () => this.map?.triggerRepaint());
     this.threeScene.add(this.rig.root);
 
     window.addEventListener('keydown', this.handleKeyDown, { passive: false });
@@ -441,20 +449,20 @@ export class GoaRealEngine {
         container: this.container,
         style: buildRealGoaStyle(),
         center: [INITIAL_LNG, INITIAL_LAT],
-        zoom: 15.6,
-        pitch: 66,
-        bearing: 28,
+        zoom: 15.1,
+        pitch: 68,
+        bearing: -38,
         maxPitch: 82,
         attributionControl: { compact: true },
         canvasContextAttributes: { antialias: true },
       } as MapOptions);
       this.map = map;
 
-      map.on('load', () => {
+      map.on('style.load', () => {
         if (this.disposed) return;
         this.mapLoaded = true;
         this.addDynamicMapLayers(map);
-        this.addThreeVehicleLayer(map);
+        this.addThreeLayers(map);
         this.applyTimeOfDay(this.timeOfDay);
         this.setMapStyle(this.styleMode);
         this.syncLandmarkLayer();
@@ -472,10 +480,29 @@ export class GoaRealEngine {
       this.world = world;
       this.featuredLandmarks = getFeaturedLandmarks(world.places);
 
-      // Spawn cleanly on Panaji Mandovi waterfront road facing Atal Setu / North!
-      const snap = findNearestRoadSnap(world, 60, -150);
+      // Load real-life architectural 3D bridges (Atal Setu, New Zuari, Mandovi, etc.) + monuments in 1 scene!
+      loadGoaLandmarks3D(world.places, (lat, lon) => {
+        const wp = world.latLonToWorld(lat, lon);
+        return world.sampleHeight(wp.x, wp.z);
+      })
+        .then((ctrl) => {
+          if (this.disposed) {
+            ctrl.dispose();
+            return;
+          }
+          if (this.envMapRT) {
+            ctrl.scene.environment = this.envMapRT.texture;
+          }
+          this.landmarks3D = ctrl;
+          this.map?.triggerRepaint();
+        })
+        .catch((err) => console.warn('3D landmarks load error:', err));
+
+      // Spawn cleanly on the open Panaji Mandovi waterfront road looking straight toward Atal Setu!
+      const wf = world.latLonToWorld(15.5005, 73.8322);
+      const snap = findNearestRoadSnap(world, wf.x, wf.z);
       this.pos.set(snap.x, 0, snap.z);
-      // Note: goaData yaw uses atan2(dx, dz) where +Z is South! Convert to compass bearing (0=North, +PI/2=East)
+      // Orient toward Atal Setu crossing over the Mandovi River for a dramatic opening shot!
       this.yaw = Math.atan2(Math.sin(snap.yaw), -Math.cos(snap.yaw));
       this.currentNearestRoad = snap.name;
       this.altM = this.computeAltitudeM(this.pos.x, this.pos.z);
@@ -533,35 +560,97 @@ export class GoaRealEngine {
       type: 'geojson',
       data: { type: 'FeatureCollection', features: [] },
     });
-    map.addLayer({
-      id: 'landmarks-dot',
-      type: 'circle',
-      source: 'landmarks',
-      paint: {
-        'circle-radius': 5.5,
-        'circle-color': ['case', ['get', 'discovered'], '#14b8a6', '#f59e0b'],
-        'circle-stroke-width': 1.8,
-        'circle-stroke-color': '#0b1922',
+    map.addLayer(
+      {
+        id: 'landmarks-dot',
+        type: 'circle',
+        source: 'landmarks',
+        paint: {
+          'circle-radius': 5,
+          'circle-color': ['case', ['get', 'discovered'], '#14b8a6', '#f59e0b'],
+          'circle-stroke-width': 1.5,
+          'circle-stroke-color': '#0b1922',
+        },
       },
-    });
+      map.getLayer('place-labels') ? 'place-labels' : undefined,
+    );
   }
 
-  private addThreeVehicleLayer(map: MapLibreMap): void {
-    const customLayer: CustomLayerInterface = {
+  private ensureThreeRenderer(mlMap: MapLibreMap, gl: WebGLRenderingContext | WebGL2RenderingContext): void {
+    if (this.threeRenderer) return;
+    const renderer = new THREE.WebGLRenderer({
+      canvas: mlMap.getCanvas(),
+      context: gl,
+      antialias: true,
+    });
+    renderer.autoClear = false;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    this.threeRenderer = renderer;
+
+    // Safely generate PBR environment reflections while preserving MapLibre's active FBO/viewport/scissor!
+    const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+    const prevViewport = gl.getParameter(gl.VIEWPORT) as Int32Array;
+    const prevScissorTest = gl.getParameter(gl.SCISSOR_TEST) as boolean;
+    const prevScissorBox = gl.getParameter(gl.SCISSOR_BOX) as Int32Array;
+    try {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      pmrem.compileEquirectangularShader();
+      const roomEnv = new RoomEnvironment();
+      this.envMapRT = pmrem.fromScene(roomEnv, 0.04);
+      roomEnv.dispose();
+      pmrem.dispose();
+      this.threeScene.environment = this.envMapRT.texture;
+      if (this.landmarks3D) {
+        this.landmarks3D.scene.environment = this.envMapRT.texture;
+      }
+    } catch (err) {
+      console.warn('PMREM environment map skipped:', err);
+    } finally {
+      renderer.setRenderTarget(null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo);
+      gl.viewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
+      if (prevScissorTest) gl.enable(gl.SCISSOR_TEST);
+      else gl.disable(gl.SCISSOR_TEST);
+      gl.scissor(prevScissorBox[0], prevScissorBox[1], prevScissorBox[2], prevScissorBox[3]);
+      renderer.resetState();
+    }
+  }
+
+  private addThreeLayers(map: MapLibreMap): void {
+    const landmarksLayer: CustomLayerInterface = {
+      id: 'goa-landmarks-3d',
+      type: 'custom',
+      renderingMode: '3d',
+      onAdd: (mlMap, gl) => {
+        this.ensureThreeRenderer(mlMap, gl);
+      },
+      render: (_gl, options: CustomRenderMethodInput) => {
+        if (!this.threeRenderer || !this.landmarks3D) return;
+        const lm = this.landmarks3D;
+        const merc = MercatorCoordinate.fromLngLat([lm.lng, lm.lat], lm.altM);
+        const meterScale = merc.meterInMercatorCoordinateUnits();
+        this.transMat.makeTranslation(merc.x, merc.y, merc.z);
+        this.scaleMat.makeScale(meterScale, meterScale, meterScale);
+        this.modelMatrix.copy(this.transMat).multiply(this.scaleMat).multiply(this.rotXMat);
+
+        this.projMatrix.fromArray(options.defaultProjectionData.mainMatrix as ArrayLike<number>);
+        this.threeCamera.matrixWorld.identity();
+        this.threeCamera.matrixWorldInverse.identity();
+        this.threeCamera.projectionMatrix.copy(this.projMatrix).multiply(this.modelMatrix);
+        this.threeCamera.projectionMatrixInverse.copy(this.threeCamera.projectionMatrix).invert();
+
+        this.threeRenderer.resetState();
+        this.threeRenderer.render(lm.scene, this.threeCamera);
+      },
+    };
+
+    const vehicleLayer: CustomLayerInterface = {
       id: 'goa-vehicle-3d',
       type: 'custom',
       renderingMode: '3d',
       onAdd: (mlMap, gl) => {
-        if (!this.threeRenderer) {
-          this.threeRenderer = new THREE.WebGLRenderer({
-            canvas: mlMap.getCanvas(),
-            context: gl,
-            antialias: true,
-          });
-          this.threeRenderer.autoClear = false;
-          this.threeRenderer.toneMapping = THREE.ACESFilmicToneMapping;
-          this.threeRenderer.toneMappingExposure = 1.1;
-        }
+        this.ensureThreeRenderer(mlMap, gl);
       },
       render: (_gl, options: CustomRenderMethodInput) => {
         if (!this.threeRenderer || !this.world || !this.started) return;
@@ -569,34 +658,38 @@ export class GoaRealEngine {
         const merc = MercatorCoordinate.fromLngLat([lon, lat], this.altM);
         const meterScale = merc.meterInMercatorCoordinateUnits() * 1.45;
 
-        // Build exact Mercator transform:
+        // Exact Mercator transform:
         // Three.js +Y = Up -> Mercator +Z; Three.js +Z = Forward -> Mercator -Y (North, yaw=0)
         // Bearing clockwise from North: yaw = +PI/2 -> East (+X)
         this.transMat.makeTranslation(merc.x, merc.y, merc.z);
-        this.scaleMat.makeScale(meterScale, -meterScale, meterScale);
-        this.rotYMat.makeRotationY(-this.yaw);
+        this.scaleMat.makeScale(meterScale, meterScale, meterScale);
+        this.rotYMat.makeRotationY(this.yaw);
         this.tiltMat.makeRotationFromEuler(new THREE.Euler(this.bodyPitch, 0, this.bodyRoll, 'XYZ'));
 
-        this.rotMat.copy(this.rotXMat).multiply(this.rotYMat).multiply(this.tiltMat);
-        // Since Mercator Y is flipped southwards, invert Y scale cleanly via rotationX(-PI/2) + scale(s, s, s)
-        this.scaleMat.makeScale(meterScale, meterScale, meterScale);
         this.modelMatrix
           .copy(this.transMat)
           .multiply(this.scaleMat)
           .multiply(this.rotXMat)
-          .multiply(new THREE.Matrix4().makeRotationY(this.yaw))
+          .multiply(this.rotYMat)
           .multiply(this.tiltMat);
 
         this.projMatrix.fromArray(options.defaultProjectionData.mainMatrix as ArrayLike<number>);
+        this.threeCamera.matrixWorld.identity();
+        this.threeCamera.matrixWorldInverse.identity();
         this.threeCamera.projectionMatrix.copy(this.projMatrix).multiply(this.modelMatrix);
         this.threeCamera.projectionMatrixInverse.copy(this.threeCamera.projectionMatrix).invert();
 
+        this.rig.root.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh) o.frustumCulled = false;
+        });
+
         this.threeRenderer.resetState();
         this.threeRenderer.render(this.threeScene, this.threeCamera);
-        map.triggerRepaint();
       },
     };
-    map.addLayer(customLayer);
+
+    map.addLayer(landmarksLayer);
+    map.addLayer(vehicleLayer);
   }
 
   private computeAltitudeM(x: number, z: number): number {
@@ -693,15 +786,17 @@ export class GoaRealEngine {
     this.audio.unlock();
     this.started = true;
     this.flightMode = false;
+    this.lastCamKey = '';
     this.configureInteractionForMode();
     if (this.map && this.world) {
-      const ll = this.world.worldToLatLon(this.pos.x, this.pos.z);
-      this.map.flyTo({
+      const camCenterX = this.pos.x + Math.sin(this.yaw) * 11;
+      const camCenterZ = this.pos.z - Math.cos(this.yaw) * 11;
+      const ll = this.world.worldToLatLon(camCenterX, camCenterZ);
+      this.map.jumpTo({
         center: [ll.lon, ll.lat],
-        zoom: 17.5,
-        pitch: 72,
+        zoom: 19.35,
+        pitch: 77,
         bearing: (this.yaw * 180) / Math.PI,
-        duration: 900,
       });
     }
     this.showToast('WASD / Arrows drive · Shift boost · F free-fly explore · C camera');
@@ -744,7 +839,7 @@ export class GoaRealEngine {
       map.setPaintProperty(
         'buildings-3d',
         'fill-extrusion-opacity',
-        mode === 'satellite' ? 0.36 : mode === 'terrain' ? 0.65 : 0.88,
+        mode === 'satellite' ? 0.24 : mode === 'terrain' ? 0.65 : 0.88,
       );
       map.setPaintProperty(
         'buildings-3d',
@@ -780,11 +875,11 @@ export class GoaRealEngine {
     }
     this.vehicleId = id;
     this.threeScene.remove(this.rig.root);
-    this.rig = buildVehicle(id);
+    this.rig = buildVehicle(id, () => this.map?.triggerRepaint());
     this.threeScene.add(this.rig.root);
     this.map?.triggerRepaint();
     this.showToast(
-      `Switched to ${id === 'roadster' ? 'Coastal Roadster' : id === 'scooter' ? 'Goan Scooter' : 'Beach 4×4 SUV'}`,
+      `Switched to ${id === 'roadster' ? 'Ferrari 458 Italia GT' : id === 'scooter' ? 'Goan Vespa Scooter' : 'Beach 4×4 SUV'}`,
     );
     this.emitHud();
   }
@@ -797,6 +892,9 @@ export class GoaRealEngine {
     this.hemiLight.color.setHex(p.hemiSky);
     this.hemiLight.groundColor.setHex(p.hemiGround);
     this.hemiLight.intensity = p.hemiIntensity;
+    for (const m of this.rig.headlightMats) {
+      m.emissiveIntensity = tod === 'night' ? 3.4 : tod === 'sunset' ? 1.8 : 0.7;
+    }
 
     const map = this.map;
     if (map && this.mapLoaded) {
@@ -889,8 +987,8 @@ export class GoaRealEngine {
     const ll = this.world.worldToLatLon(this.pos.x, this.pos.z);
     this.map?.jumpTo({
       center: [ll.lon, ll.lat],
-      zoom: this.flightMode ? 14.5 : this.cameraMode === 'aerial' ? 15.2 : 17.5,
-      pitch: this.cameraMode === 'aerial' ? 50 : 72,
+      zoom: this.flightMode ? 14.5 : this.cameraMode === 'aerial' ? 15.2 : 19.35,
+      pitch: this.cameraMode === 'aerial' ? 50 : 77,
       bearing: (this.yaw * 180) / Math.PI,
     });
     this.showToast(`Arrived at ${label || snap.name}`);
@@ -1052,10 +1150,12 @@ export class GoaRealEngine {
       if (this.toastTimer <= 0) this.toast = null;
     }
 
+    this.landmarks3D?.update(this.elapsed, this.timeOfDay);
+
     if (this.map && this.mapLoaded) {
       if (!this.started) {
-        // Live rotating aerial view over real Panaji & Mandovi River!
-        this.map.setBearing((this.elapsed * 4.5) % 360);
+        // Live cinematic orbit framing Atal Setu cable-stayed bridge & real Panaji!
+        this.map.setBearing((-38 + this.elapsed * 3.8) % 360);
       } else if (!this.flightMode && this.world) {
         this.stepDriving(dt);
       } else if (this.flightMode) {
@@ -1164,33 +1264,45 @@ export class GoaRealEngine {
     this.steerAngle += (steerInput * 0.4 - this.steerAngle) * Math.min(1, dt * 12);
     this.rig.brakeLights.emissiveIntensity = braking || throttle < 0 ? 2.6 : 0.55;
 
+    const wheelDelta = (this.speed * dt) / Math.max(0.2, this.rig.wheelRadius);
     for (let i = 0; i < this.rig.wheels.length; i++) {
-      this.rig.wheels[i].rotation.x += (this.speed * dt) / 0.45;
+      this.rig.wheels[i].rotation.x += wheelDelta * this.rig.wheelSpinSign;
+    }
+    for (let i = 0; i < this.rig.frontWheelSteer.length; i++) {
+      this.rig.frontWheelSteer[i].rotation.y = this.rig.isRealGlb ? this.steerAngle : -this.steerAngle;
     }
     this.audio.updateEngine(Math.abs(this.speed) / this.rig.maxSpeed, boost && throttle > 0, true);
 
-    // Position real MapLibre chase camera ahead slightly so the 3D vehicle sits in the crisp lower-third!
-    const lookAheadM = this.cameraMode === 'hood' ? 52 : this.cameraMode === 'aerial' ? 16 : 26 + Math.min(20, Math.abs(this.speed) * 0.18);
+    // Position real MapLibre chase camera tightly behind the Ferrari 458 Italia GLB!
+    const lookAheadM = this.cameraMode === 'hood' ? 38 : this.cameraMode === 'aerial' ? 18 : 11 + Math.min(12, Math.abs(this.speed) * 0.12);
     const camCenterX = this.pos.x + Math.sin(this.yaw) * lookAheadM;
     const camCenterZ = this.pos.z - Math.cos(this.yaw) * lookAheadM;
     const ll = this.world.worldToLatLon(camCenterX, camCenterZ);
 
     const zoom =
       this.cameraMode === 'hood'
-        ? 18.6
+        ? 19.9
         : this.cameraMode === 'aerial'
           ? 15.2
-          : 17.55 - Math.min(0.55, (Math.abs(this.speed) / 140) * 0.55);
-    const pitch = this.cameraMode === 'hood' ? 79 : this.cameraMode === 'aerial' ? 50 : 72;
+          : 19.35 - Math.min(0.65, (Math.abs(this.speed) / 140) * 0.65);
+    const pitch = this.cameraMode === 'hood' ? 80 : this.cameraMode === 'aerial' ? 50 : 77;
 
-    this.map.jumpTo({
-      center: [ll.lon, ll.lat],
-      zoom,
-      pitch,
-      bearing: (this.yaw * 180) / Math.PI,
-    });
+    const bearing = (this.yaw * 180) / Math.PI;
+    const camKey = `${ll.lon.toFixed(6)},${ll.lat.toFixed(6)},${zoom.toFixed(3)},${pitch},${bearing.toFixed(2)},${this.altM.toFixed(2)},${this.bodyRoll.toFixed(3)},${this.bodyPitch.toFixed(3)}`;
     this.rig.root.visible = this.cameraMode !== 'hood';
-    this.map.triggerRepaint();
+    if (camKey !== this.lastCamKey) {
+      this.lastCamKey = camKey;
+      this.map.jumpTo({
+        center: [ll.lon, ll.lat],
+        zoom,
+        pitch,
+        bearing,
+      });
+      this.map.triggerRepaint();
+    } else if (this.elapsed - this.lastAnimRepaint > 0.35) {
+      this.lastAnimRepaint = this.elapsed;
+      this.map.triggerRepaint();
+    }
 
     if (this.elapsed - this.lastPlaceCheck > 0.35) {
       this.lastPlaceCheck = this.elapsed;
@@ -1298,6 +1410,10 @@ export class GoaRealEngine {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     this.audio.dispose();
+    this.landmarks3D?.dispose();
+    this.landmarks3D = null;
+    this.envMapRT?.dispose();
+    this.envMapRT = null;
     this.threeRenderer?.dispose();
     this.threeRenderer = null;
     this.map?.remove();
