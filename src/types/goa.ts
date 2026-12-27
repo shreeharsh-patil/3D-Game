@@ -51,6 +51,7 @@ export interface GoaPlace {
 export type VehicleId = 'roadster' | 'scooter' | 'suv';
 export type TimeOfDay = 'sunset' | 'noon' | 'dawn' | 'night';
 export type CameraMode = 'chase' | 'hood' | 'aerial';
+export type MapStyleMode = 'satellite' | 'terrain' | 'streets';
 export type ActiveTab = 'drive' | 'terrain';
 
 export interface RouteChallenge {
@@ -65,9 +66,9 @@ export interface RouteChallenge {
 
 export interface ActiveRouteInfo {
   fromName: string;
-  toName: string;
   fromX: number;
   fromZ: number;
+  toName: string;
   toX: number;
   toZ: number;
   points: Array<[number, number]>;
@@ -104,6 +105,7 @@ export interface GameHudState {
   vehicle: VehicleId;
   timeOfDay: TimeOfDay;
   cameraMode: CameraMode;
+  mapStyle: MapStyleMode;
   flightMode: boolean;
   autopilot: boolean;
   muted: boolean;

@@ -41,8 +41,9 @@ import {
   ExternalLink,
   Trophy,
   Play,
+  Layers,
 } from 'lucide-react';
-import { GoaEngine } from './game/GoaEngine';
+import { GoaRealEngine } from './game/GoaRealEngine';
 import { Minimap } from './components/Minimap';
 import { GoogleMapsTerrainTab } from './components/GoogleMapsTerrainTab';
 import { RoutesDrawer } from './components/RoutesDrawer';
@@ -61,6 +62,7 @@ import type {
   ChallengeStatus,
   GameHudState,
   LeaderboardRun,
+  MapStyleMode,
   SavedRouteRecord,
   TimeOfDay,
   VehicleId,
@@ -83,6 +85,7 @@ const INITIAL_HUD: GameHudState = {
   vehicle: 'roadster',
   timeOfDay: 'sunset',
   cameraMode: 'chase',
+  mapStyle: 'satellite',
   flightMode: false,
   autopilot: false,
   muted: false,
@@ -119,7 +122,7 @@ function safeDisplayName(user: User): string {
 
 export function App() {
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const engineRef = useRef<GoaEngine | null>(null);
+  const engineRef = useRef<GoaRealEngine | null>(null);
 
   const [hud, setHud] = useState<GameHudState>(INITIAL_HUD);
   const [activeTab, setActiveTab] = useState<ActiveTab>('drive');
@@ -239,10 +242,10 @@ export function App() {
     };
   }, []);
 
-  // Mount Three.js Goa 3D engine once
+  // Mount real-world MapLibre + Three.js Goa 3D engine once
   useEffect(() => {
     if (!stageRef.current) return;
-    const engine = new GoaEngine(stageRef.current, {
+    const engine = new GoaRealEngine(stageRef.current, {
       onHud: (next) => setHud(next),
       onChallengeFinish: (status, vehicle) => {
         setRunError(null);
@@ -619,6 +622,27 @@ export function App() {
                     onClick={() => engineRef.current?.setVehicle(v.id)}
                   >
                     {v.icon} {v.label}
+                  </button>
+                ))}
+              </div>
+              <div className="dock-pill glass-panel">
+                <span style={{ display: 'inline-flex', alignItems: 'center', padding: '0 4px', color: 'var(--teal)' }}>
+                  <Layers size={13} />
+                </span>
+                {(
+                  [
+                    { id: 'satellite', label: 'Satellite' },
+                    { id: 'terrain', label: 'Terrain' },
+                    { id: 'streets', label: 'Map 3D' },
+                  ] as Array<{ id: MapStyleMode; label: string }>
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    id={`mapstyle-${m.id}`}
+                    className={`pill-btn ${hud.mapStyle === m.id ? 'active' : ''}`}
+                    onClick={() => engineRef.current?.setMapStyle(m.id)}
+                  >
+                    {m.label}
                   </button>
                 ))}
               </div>

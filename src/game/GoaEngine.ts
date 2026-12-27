@@ -1597,6 +1597,7 @@ export class GoaEngine {
       vehicle: this.vehicleId,
       timeOfDay: this.timeOfDay,
       cameraMode: this.cameraMode,
+      mapStyle: 'terrain',
       flightMode: this.flightMode,
       autopilot: this.autopilot,
       muted: this.audio.isMuted(),

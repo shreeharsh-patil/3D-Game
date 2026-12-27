@@ -923,3 +923,26 @@ body,
     padding: 24px 20px;
   }
 }
+
+.maplibregl-ctrl-bottom-right {
+  bottom: 224px !important;
+  right: 12px !important;
+}
+
+.maplibregl-ctrl-attrib {
+  background: rgba(10, 22, 30, 0.72) !important;
+  color: rgba(235, 226, 210, 0.8) !important;
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(236, 224, 204, 0.14) !important;
+  border-radius: 999px !important;
+  font-size: 10px !important;
+}
+
+.maplibregl-ctrl-attrib a {
+  color: #5eead4 !important;
+}
+
+.maplibregl-ctrl-attrib-button {
+  filter: invert(1) opacity(0.85);
+}
+
