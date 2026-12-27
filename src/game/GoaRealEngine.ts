@@ -266,8 +266,18 @@ function buildRealGoaStyle(): StyleSpecification {
         paint: {
           'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
           'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6],
-          'fill-extrusion-color': '#e8dfd1',
-          'fill-extrusion-opacity': 0.52,
+          'fill-extrusion-color': [
+            'interpolate',
+            ['linear'],
+            ['coalesce', ['get', 'render_height'], 6],
+            0, '#e8c4a6',
+            6, '#eddcc4',
+            12, '#e2c99c',
+            22, '#d8c9ba',
+            36, '#cbd5e1',
+          ],
+          'fill-extrusion-vertical-gradient': true,
+          'fill-extrusion-opacity': 0.24,
         },
       },
       {
@@ -695,13 +705,14 @@ export class GoaRealEngine {
   private computeAltitudeM(x: number, z: number): number {
     if (!this.world) return 0;
     const { lat, lon } = this.world.worldToLatLon(x, z);
-    const bridgeY = this.world.sampleBridgeHeight(x, z);
+    const realBridgeY = this.landmarks3D?.sampleBridgeDeckHeight(lat, lon) ?? null;
+    const bridgeY = realBridgeY !== null ? realBridgeY : this.world.sampleBridgeHeight(x, z);
     const queried = this.mapLoaded && this.map ? this.map.queryTerrainElevation([lon, lat]) : null;
     const groundY =
       typeof queried === 'number' && Number.isFinite(queried)
         ? Math.max(0, queried)
         : this.world.sampleHeight(x, z);
-    if (bridgeY !== null && bridgeY > groundY - 0.5) return bridgeY + 0.5;
+    if (bridgeY !== null && bridgeY > groundY - 0.5) return bridgeY + (realBridgeY !== null ? 0.08 : 0.5);
     return groundY + 0.25;
   }
 
@@ -844,7 +855,20 @@ export class GoaRealEngine {
       map.setPaintProperty(
         'buildings-3d',
         'fill-extrusion-color',
-        mode === 'satellite' ? '#eadbc8' : mode === 'terrain' ? '#ded4c5' : '#e6e0d8',
+        mode === 'satellite'
+          ? [
+              'interpolate',
+              ['linear'],
+              ['coalesce', ['get', 'render_height'], 6],
+              0, '#e8c4a6',
+              6, '#eddcc4',
+              12, '#e2c99c',
+              22, '#d8c9ba',
+              36, '#cbd5e1',
+            ]
+          : mode === 'terrain'
+            ? '#ded4c5'
+            : '#e6e0d8',
       );
     }
 
@@ -977,13 +1001,23 @@ export class GoaRealEngine {
 
   public teleportTo(x: number, z: number, label?: string): void {
     if (!this.world) return;
-    const snap = findNearestRoadSnap(this.world, x, z);
-    this.pos.set(snap.x, 0, snap.z);
-    this.yaw = Math.atan2(Math.sin(snap.yaw), -Math.cos(snap.yaw));
+    const bridgeSpawn = label ? this.landmarks3D?.getBridgeSpawnPoint(label) ?? null : null;
+    if (bridgeSpawn) {
+      const wp = this.world.latLonToWorld(bridgeSpawn.lat, bridgeSpawn.lon);
+      this.pos.set(wp.x, 0, wp.z);
+      this.yaw = bridgeSpawn.yaw;
+      this.altM = bridgeSpawn.altM;
+      this.currentNearestRoad = label!;
+    } else {
+      const snap = findNearestRoadSnap(this.world, x, z);
+      this.pos.set(snap.x, 0, snap.z);
+      this.yaw = Math.atan2(Math.sin(snap.yaw), -Math.cos(snap.yaw));
+      this.currentNearestRoad = snap.name;
+      this.altM = this.computeAltitudeM(this.pos.x, this.pos.z);
+    }
     this.speed = 0;
     this.autopilot = false;
-    this.currentNearestRoad = snap.name;
-    this.altM = this.computeAltitudeM(this.pos.x, this.pos.z);
+    this.lastCamKey = '';
     const ll = this.world.worldToLatLon(this.pos.x, this.pos.z);
     this.map?.jumpTo({
       center: [ll.lon, ll.lat],
@@ -991,7 +1025,7 @@ export class GoaRealEngine {
       pitch: this.cameraMode === 'aerial' ? 50 : 77,
       bearing: (this.yaw * 180) / Math.PI,
     });
-    this.showToast(`Arrived at ${label || snap.name}`);
+    this.showToast(`Arrived at ${label || this.currentNearestRoad}`);
     this.emitHud();
   }
 
@@ -1244,7 +1278,10 @@ export class GoaRealEngine {
     const cz = Math.max(zMin + 80, Math.min(zMax - 80, nextZ));
 
     const rawNext = this.world.sampleRawElev(cx, cz);
-    const bridgeY = this.world.sampleBridgeHeight(cx, cz);
+    const nextLl = this.world.worldToLatLon(cx, cz);
+    const bridgeY =
+      this.landmarks3D?.sampleBridgeDeckHeight(nextLl.lat, nextLl.lon) ??
+      this.world.sampleBridgeHeight(cx, cz);
     if (rawNext <= -1.8 && bridgeY === null) {
       this.speed *= -0.25;
     } else {
@@ -1369,7 +1406,11 @@ export class GoaRealEngine {
     const ll = this.world
       ? this.world.worldToLatLon(this.pos.x, this.pos.z)
       : { lat: INITIAL_LAT, lon: INITIAL_LNG };
-    const elev = this.world ? Math.max(0, this.world.sampleRawElev(this.pos.x, this.pos.z)) : 0;
+    const rawElev = this.world ? Math.max(0, this.world.sampleRawElev(this.pos.x, this.pos.z)) : 0;
+    const onBridge = this.world
+      ? (this.landmarks3D?.sampleBridgeDeckHeight(ll.lat, ll.lon) ?? null) !== null
+      : false;
+    const elev = onBridge ? Math.max(rawElev, this.altM) : rawElev;
     const deg = ((this.yaw * 180) / Math.PI + 360) % 360;
 
     this.onHud({

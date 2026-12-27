@@ -371,7 +371,17 @@ export function buildVehicle(id: VehicleId, onModelReady?: () => void): VehicleR
     visor.position.set(0, 2.03, 0.1);
     const footDeck = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.08, 0.8), dark);
     footDeck.position.set(0, 0.44, 0.14);
-    bodyTilt.add(fenderF, apronTrim, seat, bar, headLamp, tail, grabRail, torso, helmet, visor, footDeck);
+    const muffler = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.08, 0.68, 12), chrome);
+    muffler.rotation.x = Math.PI / 2 - 0.12;
+    muffler.position.set(0.38, 0.48, -0.78);
+    const rearRack = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.04, 0.34), chrome);
+    rearRack.position.set(0, 1.02, -1.18);
+    const plate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.16, 0.03),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 }),
+    );
+    plate.position.set(0, 0.66, -1.18);
+    bodyTilt.add(fenderF, apronTrim, seat, bar, headLamp, tail, grabRail, torso, helmet, visor, footDeck, muffler, rearRack, plate);
 
     const wF = makeAlloyWheel(0.36, 0.18);
     const steerF = new THREE.Group();
@@ -499,6 +509,29 @@ export function buildVehicle(id: VehicleId, onModelReady?: () => void): VehicleR
     bumperF.position.set(0, 0.66, 2.26);
     const bumperR = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.28, 0.32), matte);
     bumperR.position.set(0, 0.66, -2.26);
+    const hookMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, metalness: 0.5, roughness: 0.3 });
+    for (const sx of [-0.62, 0.62]) {
+      const hook = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.18), hookMat);
+      hook.position.set(sx, 0.66, 2.44);
+      const ex = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.28, 12), chrome);
+      ex.rotation.x = Math.PI / 2;
+      ex.position.set(sx * 1.15, 0.52, -2.38);
+      bodyTilt.add(hook, ex);
+    }
+    for (const mx of [-1.22, 1.22]) {
+      const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.14), matte);
+      mirror.position.set(mx, 1.62, 0.78);
+      bodyTilt.add(mirror);
+    }
+    const lightBarFrame = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.12, 0.16), matte);
+    lightBarFrame.position.set(0, 2.42, 0.64);
+    const lightBarLens = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.07, 0.04), lampMat);
+    lightBarLens.position.set(0, 2.42, 0.73);
+    const plateR = new THREE.Mesh(
+      new THREE.BoxGeometry(0.56, 0.18, 0.04),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 }),
+    );
+    plateR.position.set(-0.62, 0.88, -2.38);
     for (const lx of [-0.72, 0.72]) {
       const l = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.1, 20), lampMat);
       l.rotation.x = Math.PI / 2;
@@ -507,7 +540,7 @@ export function buildVehicle(id: VehicleId, onModelReady?: () => void): VehicleR
       t.position.set(lx * 1.24, 1.2, -2.28);
       bodyTilt.add(l, t);
     }
-    bodyTilt.add(roofCap, ws, sideGlass, rearGlass, grille, skid, spare, spareHub, board, bumperF, bumperR);
+    bodyTilt.add(roofCap, ws, sideGlass, rearGlass, grille, skid, spare, spareHub, board, bumperF, bumperR, lightBarFrame, lightBarLens, plateR);
 
     for (const [wx, wy, wz] of [[-1.12, 0.56, 1.38], [1.12, 0.56, 1.38], [-1.12, 0.56, -1.36], [1.12, 0.56, -1.36]]) {
       const w = makeAlloyWheel(0.56, 0.4);

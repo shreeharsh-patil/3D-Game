@@ -14,8 +14,21 @@ export interface GoaLandmarksController {
   lat: number;
   altM: number;
   scene: THREE.Scene;
+  sampleBridgeDeckHeight: (lat: number, lon: number) => number | null;
+  getBridgeSpawnPoint: (nameQuery: string) => { lat: number; lon: number; yaw: number; altM: number } | null;
   update: (elapsed: number, tod: TimeOfDay) => void;
   dispose: () => void;
+}
+
+interface BridgeDeckSeg {
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  ay: number;
+  by: number;
+  halfW: number;
+  lenSq: number;
 }
 
 interface Vec2Point {
@@ -47,12 +60,12 @@ function makeAsphaltTexture(): THREE.CanvasTexture {
   c.width = 256;
   c.height = 512;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#2c3138';
+  ctx.fillStyle = '#181b20';
   ctx.fillRect(0, 0, 256, 512);
   // Subtle aggregate grain
   for (let i = 0; i < 4000; i++) {
-    const v = 36 + Math.floor(Math.random() * 28);
-    ctx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
+    const v = 20 + Math.floor(Math.random() * 20);
+    ctx.fillStyle = `rgb(${v},${v + 2},${v + 4})`;
     ctx.fillRect(Math.random() * 256, Math.random() * 512, 2, 2);
   }
   // Crisp outer shoulder lines
@@ -154,26 +167,57 @@ function computeDeckHeight(
   style: BridgeSpanData['style'],
   pt: Vec2Point,
   totalDist: number,
+  getElevationM?: (lat: number, lon: number) => number,
 ): number {
-  const edgeT = Math.min(pt.dist / 120, (totalDist - pt.dist) / 120, 1);
+  const rampLen = Math.min(120, Math.max(25, totalDist * 0.28));
+  const edgeT = Math.min(pt.dist / rampLen, (totalDist - pt.dist) / rampLen, 1);
   const ramp = 0.5 - 0.5 * Math.cos(Math.max(0, edgeT) * Math.PI);
 
+  let baseY: number;
   if (style === 'atal_setu') {
     // High navigational clearance (25m) over Mandovi channel (15.4985..15.5055)
     const riverT = Math.max(0, Math.min(1, 1 - Math.abs(pt.lat - 15.5019) / 0.0055));
     const arch = riverT * riverT * (3 - 2 * riverT);
-    return 1.8 + ramp * 13.7 + arch * 12;
-  }
-  if (style === 'new_zuari') {
+    baseY = 0.6 + ramp * 14.9 + arch * 12;
+  } else if (style === 'new_zuari') {
     // High clearance (28m) over Zuari River shipping lane (15.4090..15.4170)
     const riverT = Math.max(0, Math.min(1, 1 - Math.abs(pt.lat - 15.4126) / 0.0062));
     const arch = riverT * riverT * (3 - 2 * riverT);
-    return 2.0 + ramp * 15.0 + arch * 13;
+    baseY = 0.8 + ramp * 16.2 + arch * 13;
+  } else if (style === 'concrete_viaduct') {
+    const scale = Math.min(1, totalDist / 380);
+    baseY = 0.8 + ramp * (4.2 + 8.0 * scale);
+  } else {
+    // Short creek bridges (e.g. Old Patto, Dom Joao de Castro) stay low & sleek; river bridges (Mandovi, Zuari, Siolim) arch higher
+    const spanScale = Math.min(1, Math.max(0.2, totalDist / 540));
+    baseY = 0.35 + ramp * (12.8 * spanScale);
   }
-  if (style === 'concrete_viaduct') {
-    return 1.5 + ramp * 11.5;
+
+  if (getElevationM && (style === 'atal_setu' || style === 'new_zuari' || style === 'concrete_viaduct')) {
+    const terr = Math.max(0, getElevationM(pt.lat, pt.lon));
+    // Smoothly lift deck above coastal hills/embankments so terrain never slices through the roadway
+    const blend = Math.max(0.2, ramp);
+    return Math.max(baseY, terr + 1.6 * blend + 0.5);
   }
-  return 0.6 + ramp * 12.5;
+  return baseY;
+}
+
+function recordDeckSegments(
+  out: BridgeDeckSeg[],
+  pts: Vec2Point[],
+  heights: number[],
+  width: number,
+): void {
+  const halfW = width * 0.5 + 3.2; // generous snap margin near parapets
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const lenSq = dx * dx + dz * dz;
+    if (lenSq < 0.01) continue;
+    out.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, ay: heights[i], by: heights[i + 1], halfW, lenSq });
+  }
 }
 
 function findPointAtLat(pts: Vec2Point[], targetLat: number): { pt: Vec2Point; dir: THREE.Vector3 } | null {
@@ -313,6 +357,20 @@ function createCrossSectionGeometry(
     }
   }
 
+  // Close start and end concrete box-girder caps so abutments look solid
+  if (pts.length >= 2) {
+    const startBase = 0;
+    const endBase = (pts.length - 1) * 10;
+    for (const b of [startBase, endBase]) {
+      cIdx.push(
+        b + 2, b + 3, b + 6,
+        b + 2, b + 6, b + 7,
+        b + 3, b + 4, b + 5,
+        b + 3, b + 5, b + 6,
+      );
+    }
+  }
+
   const deckGeo = new THREE.BufferGeometry();
   deckGeo.setAttribute('position', new THREE.Float32BufferAttribute(dPos, 3));
   deckGeo.setAttribute('normal', new THREE.Float32BufferAttribute(dNorm, 3));
@@ -332,13 +390,26 @@ function createCrossSectionGeometry(
   return { deckGeo, concreteGeo, railGeo };
 }
 
+interface CruisingBoat {
+  mesh: THREE.Group;
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  speed: number;
+  phase: number;
+}
+
 interface LightingRefs {
   lampMat: THREE.MeshStandardMaterial;
   pylonAccentMat: THREE.MeshStandardMaterial;
   beaconMat: THREE.MeshStandardMaterial;
   observatoryGlassMat: THREE.MeshPhysicalMaterial;
+  boatCabinMat: THREE.MeshStandardMaterial;
   waterfallTex: THREE.CanvasTexture;
   lighthouseBeams: THREE.Object3D[];
+  cruisingBoats: CruisingBoat[];
+  mooredBoats: Array<{ mesh: THREE.Group; phase: number }>;
 }
 
 function addBridgePiersAndLamps(
@@ -413,6 +484,7 @@ function addBridgePiersAndLamps(
 function buildAtalSetuBridge(
   spans: BridgeSpanData[],
   loc: ReturnType<typeof makeMercatorLocalizer>,
+  deckSegs: BridgeDeckSeg[],
   materials: {
     asphaltMat: THREE.Material;
     concreteMat: THREE.Material;
@@ -424,6 +496,7 @@ function buildAtalSetuBridge(
     pylonAccentMat: THREE.Material;
     beaconMat: THREE.Material;
   },
+  getElevationM?: (lat: number, lon: number) => number,
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = 'atal-setu-3d';
@@ -436,7 +509,8 @@ function buildAtalSetuBridge(
     const pts = resamplePolyline(raw, 28);
     resampledPairs.push(pts);
     const total = pts[pts.length - 1].dist;
-    const heights = pts.map((pt) => computeDeckHeight('atal_setu', pt, total));
+    const heights = pts.map((pt) => computeDeckHeight('atal_setu', pt, total, getElevationM));
+    recordDeckSegments(deckSegs, pts, heights, deckWidth);
     const { deckGeo, concreteGeo, railGeo } = createCrossSectionGeometry(pts, heights, deckWidth, 2.4, 1.15);
     group.add(
       new THREE.Mesh(deckGeo, materials.asphaltMat),
@@ -536,6 +610,7 @@ function buildAtalSetuBridge(
 function buildNewZuariBridge(
   spans: BridgeSpanData[],
   loc: ReturnType<typeof makeMercatorLocalizer>,
+  deckSegs: BridgeDeckSeg[],
   materials: {
     asphaltMat: THREE.Material;
     concreteMat: THREE.Material;
@@ -548,6 +623,7 @@ function buildNewZuariBridge(
     beaconMat: THREE.Material;
     observatoryGlassMat: THREE.Material;
   },
+  getElevationM?: (lat: number, lon: number) => number,
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = 'new-zuari-3d';
@@ -560,7 +636,8 @@ function buildNewZuariBridge(
     const pts = resamplePolyline(raw, 28);
     resampledPairs.push(pts);
     const total = pts[pts.length - 1].dist;
-    const heights = pts.map((pt) => computeDeckHeight('new_zuari', pt, total));
+    const heights = pts.map((pt) => computeDeckHeight('new_zuari', pt, total, getElevationM));
+    recordDeckSegments(deckSegs, pts, heights, deckWidth);
     const { deckGeo, concreteGeo, railGeo } = createCrossSectionGeometry(pts, heights, deckWidth, 2.8, 1.25);
     group.add(
       new THREE.Mesh(deckGeo, materials.asphaltMat),
@@ -696,6 +773,7 @@ function findPointByDist(pts: Vec2Point[], targetDist: number): Vec2Point | null
 function buildConcreteBridgeGroup(
   span: BridgeSpanData,
   loc: ReturnType<typeof makeMercatorLocalizer>,
+  deckSegs: BridgeDeckSeg[],
   materials: {
     asphaltMat: THREE.Material;
     concreteMat: THREE.Material;
@@ -703,6 +781,7 @@ function buildConcreteBridgeGroup(
     steelMat: THREE.Material;
     lampMat: THREE.Material;
   },
+  getElevationM?: (lat: number, lon: number) => number,
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = `bridge-${span.id}`;
@@ -711,7 +790,8 @@ function buildConcreteBridgeGroup(
   const pts = resamplePolyline(raw, 28);
   const total = pts[pts.length - 1].dist;
   const width = span.style === 'concrete_viaduct' ? 11.2 : 8.6;
-  const heights = pts.map((pt) => computeDeckHeight(span.style, pt, total));
+  const heights = pts.map((pt) => computeDeckHeight(span.style, pt, total, getElevationM));
+  recordDeckSegments(deckSegs, pts, heights, width);
 
   const { deckGeo, concreteGeo, railGeo } = createCrossSectionGeometry(pts, heights, width, 1.9, 1.0);
   group.add(
@@ -722,6 +802,64 @@ function buildConcreteBridgeGroup(
   addBridgePiersAndLamps(group, pts, heights, width, 54, 65, materials.concreteDarkMat, materials.steelMat, materials.lampMat, span.style === 'concrete_viaduct');
 
   return group;
+}
+
+function buildMandoviRiverboat(
+  whitewash: THREE.Material,
+  stripeMat: THREE.Material,
+  cabinGlowMat: THREE.Material,
+  steelMat: THREE.Material,
+  beaconMat: THREE.Material,
+  scale = 1.0,
+): THREE.Group {
+  const g = new THREE.Group();
+  // Sculpted river cruise hull profile (bow points +Z)
+  const hullShape = new THREE.Shape();
+  hullShape.moveTo(-7.5, -24);
+  hullShape.lineTo(7.5, -24);
+  hullShape.lineTo(8.2, 12);
+  hullShape.quadraticCurveTo(6.2, 26, 0, 32);
+  hullShape.quadraticCurveTo(-6.2, 26, -8.2, 12);
+  hullShape.closePath();
+
+  const lowerGeo = new THREE.ExtrudeGeometry(hullShape, { depth: 3.4, bevelEnabled: true, bevelThickness: 0.35, bevelSize: 0.3, bevelSegments: 2 });
+  lowerGeo.rotateX(-Math.PI / 2);
+  const lowerHull = new THREE.Mesh(lowerGeo, stripeMat);
+  lowerHull.position.y = -0.6;
+  g.add(lowerHull);
+
+  const deck1Geo = new THREE.ExtrudeGeometry(hullShape, { depth: 2.8, bevelEnabled: true, bevelThickness: 0.2, bevelSize: 0.2, bevelSegments: 2 });
+  deck1Geo.rotateX(-Math.PI / 2);
+  const deck1 = new THREE.Mesh(deck1Geo, whitewash);
+  deck1.scale.set(0.98, 1, 0.96);
+  deck1.position.y = 2.8;
+  g.add(deck1);
+
+  // Illuminated wrap-around passenger window bands on 3 stepped casino/cruise decks
+  const win1 = new THREE.Mesh(new THREE.BoxGeometry(13.6, 2.2, 34), cabinGlowMat);
+  win1.position.set(0, 6.6, -2);
+  const deck2 = new THREE.Mesh(new THREE.BoxGeometry(14.4, 1.0, 38), whitewash);
+  deck2.position.set(0, 8.2, -1);
+  const win2 = new THREE.Mesh(new THREE.BoxGeometry(11.6, 2.0, 26), cabinGlowMat);
+  win2.position.set(0, 9.7, -3);
+  const deck3 = new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.9, 30), whitewash);
+  deck3.position.set(0, 11.1, -2);
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(8.8, 2.2, 9.5), whitewash);
+  bridge.position.set(0, 12.6, 6.5);
+  const bridgeGlass = new THREE.Mesh(new THREE.BoxGeometry(9.0, 1.0, 4.0), cabinGlowMat);
+  bridgeGlass.position.set(0, 12.8, 9.4);
+
+  // Upper sun-deck awning & radar mast + navigation beacon
+  const awning = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.4, 16), stripeMat);
+  awning.position.set(0, 13.8, -8);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 7.5, 8), steelMat);
+  mast.position.set(0, 16.5, 5.5);
+  const navTop = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 8), beaconMat);
+  navTop.position.set(0, 20.5, 5.5);
+
+  g.add(win1, deck2, win2, deck3, bridge, bridgeGlass, awning, mast, navTop);
+  g.scale.setScalar(scale);
+  return g;
 }
 
 function buildFortAguada(laterite: THREE.Material, whitewash: THREE.Material, terracotta: THREE.Material, iron: THREE.Material, lampMat: THREE.Material): THREE.Group {
@@ -998,14 +1136,16 @@ export async function loadGoaLandmarks3D(
 
   const asphaltMat = new THREE.MeshStandardMaterial({
     map: asphaltTex,
-    roughness: 0.88,
-    metalness: 0.05,
+    roughness: 0.92,
+    metalness: 0.04,
+    envMapIntensity: 0.22,
     side: THREE.DoubleSide,
   });
   const concreteMat = new THREE.MeshStandardMaterial({
-    color: 0xd0d5db,
-    roughness: 0.74,
-    metalness: 0.06,
+    color: 0xc8ced6,
+    roughness: 0.8,
+    metalness: 0.05,
+    envMapIntensity: 0.35,
     side: THREE.DoubleSide,
   });
   const concreteDarkMat = new THREE.MeshStandardMaterial({
@@ -1062,6 +1202,16 @@ export async function loadGoaLandmarks3D(
     side: THREE.DoubleSide,
   });
 
+  const boatCabinMat = new THREE.MeshStandardMaterial({
+    color: 0xfff5d6,
+    emissive: 0xffc966,
+    emissiveIntensity: 1.65,
+    metalness: 0.4,
+    roughness: 0.16,
+  });
+  const navyHullMat = new THREE.MeshStandardMaterial({ color: 0x162d4c, roughness: 0.55, metalness: 0.18 });
+  const crimsonHullMat = new THREE.MeshStandardMaterial({ color: 0x8f1d2c, roughness: 0.52, metalness: 0.18 });
+
   // Goan architectural materials
   const laterite = new THREE.MeshStandardMaterial({ color: 0x945036, roughness: 0.9, metalness: 0.04, side: THREE.DoubleSide });
   const whitewash = new THREE.MeshStandardMaterial({ color: 0xf5f0e6, roughness: 0.7, metalness: 0.02, side: THREE.DoubleSide });
@@ -1076,9 +1226,14 @@ export async function loadGoaLandmarks3D(
     pylonAccentMat,
     beaconMat,
     observatoryGlassMat,
+    boatCabinMat,
     waterfallTex,
     lighthouseBeams: [],
+    cruisingBoats: [],
+    mooredBoats: [],
   };
+
+  const deckSegs: BridgeDeckSeg[] = [];
 
   // 1. Load real OSM Goa bridges (Atal Setu, New Zuari, Mandovi, Old Zuari, Siolim, Colvale, Canacona)
   try {
@@ -1091,50 +1246,74 @@ export async function loadGoaLandmarks3D(
 
       if (atalSpans.length > 0) {
         rootGroup.add(
-          buildAtalSetuBridge(atalSpans, loc, {
-            asphaltMat,
-            concreteMat,
-            concreteDarkMat,
-            pylonWhiteMat,
-            cableMat,
-            steelMat,
-            lampMat,
-            pylonAccentMat,
-            beaconMat,
-          }),
+          buildAtalSetuBridge(
+            atalSpans,
+            loc,
+            deckSegs,
+            {
+              asphaltMat,
+              concreteMat,
+              concreteDarkMat,
+              pylonWhiteMat,
+              cableMat,
+              steelMat,
+              lampMat,
+              pylonAccentMat,
+              beaconMat,
+            },
+            getElevationM,
+          ),
         );
       }
       if (zuariSpans.length > 0) {
         rootGroup.add(
-          buildNewZuariBridge(zuariSpans, loc, {
-            asphaltMat,
-            concreteMat,
-            concreteDarkMat,
-            pylonWhiteMat,
-            cableMat,
-            steelMat,
-            lampMat,
-            pylonAccentMat,
-            beaconMat,
-            observatoryGlassMat,
-          }),
+          buildNewZuariBridge(
+            zuariSpans,
+            loc,
+            deckSegs,
+            {
+              asphaltMat,
+              concreteMat,
+              concreteDarkMat,
+              pylonWhiteMat,
+              cableMat,
+              steelMat,
+              lampMat,
+              pylonAccentMat,
+              beaconMat,
+              observatoryGlassMat,
+            },
+            getElevationM,
+          ),
         );
       }
       for (const s of otherSpans) {
         rootGroup.add(
-          buildConcreteBridgeGroup(s, loc, {
-            asphaltMat,
-            concreteMat,
-            concreteDarkMat,
-            steelMat,
-            lampMat,
-          }),
+          buildConcreteBridgeGroup(
+            s,
+            loc,
+            deckSegs,
+            {
+              asphaltMat,
+              concreteMat,
+              concreteDarkMat,
+              steelMat,
+              lampMat,
+            },
+            getElevationM,
+          ),
         );
       }
     }
   } catch (err) {
     console.warn('Could not load /data/goa-bridges.json:', err);
   }
+
+  // Exact carriageway spawn points for iconic bridges (so Teleport puts the car dead-center on the asphalt deck!)
+  const bridgeSpawns: Array<{ match: string; lat: number; lon: number; yaw: number; style: BridgeSpanData['style'] }> = [
+    { match: 'atal setu', lat: 15.5020, lon: 73.83689, yaw: -0.1, style: 'atal_setu' },
+    { match: 'new zuari', lat: 15.4123, lon: 73.90588, yaw: -0.05, style: 'new_zuari' },
+  ];
 
   // 2. Mount iconic architectural 3D Goa monuments at exact OSM GPS coordinates!
   const findPlace = (q: string) => places.find((p) => p.name.toLowerCase().includes(q.toLowerCase()));
@@ -1158,12 +1337,70 @@ export async function loadGoaLandmarks3D(
   addMonument('terekhol-fort', findPlace('Terekhol Fort'), 24, () => buildGoanFort(laterite, whitewash, terracotta, 0.9));
   addMonument('dudhsagar-falls', findPlace('Dudhsagar Falls'), 190, () => buildDudhsagarFalls(basalt, waterfallTex));
 
+  // 3. Iconic Mandovi River casino ships & sunset cruise vessels (Panaji waterfront!)
+  const mooredSpecs: Array<{ lat: number; lon: number; rotY: number; scale: number; stripe: THREE.Material; phase: number }> = [
+    { lat: 15.5017, lon: 73.8318, rotY: 1.42, scale: 1.15, stripe: navyHullMat, phase: 0.4 },
+    { lat: 15.5025, lon: 73.8342, rotY: 1.5, scale: 1.0, stripe: crimsonHullMat, phase: 1.9 },
+  ];
+  for (const spec of mooredSpecs) {
+    const p = loc.toLocal(spec.lon, spec.lat);
+    const boat = buildMandoviRiverboat(whitewash, spec.stripe, boatCabinMat, steelMat, beaconMat, spec.scale);
+    boat.position.set(p.x, 0.25, p.z);
+    boat.rotation.y = spec.rotY;
+    rootGroup.add(boat);
+    refs.mooredBoats.push({ mesh: boat, phase: spec.phase });
+  }
+
+  const cruiseSpecs: Array<{ lat0: number; lon0: number; lat1: number; lon1: number; scale: number; stripe: THREE.Material; speed: number; phase: number }> = [
+    { lat0: 15.5032, lon0: 73.8285, lat1: 15.5014, lon1: 73.8405, scale: 0.72, stripe: navyHullMat, speed: 0.014, phase: 0.1 },
+    { lat0: 15.5048, lon0: 73.8392, lat1: 15.5042, lon1: 73.8220, scale: 0.62, stripe: crimsonHullMat, speed: 0.018, phase: 0.55 },
+  ];
+  for (const spec of cruiseSpecs) {
+    const p0 = loc.toLocal(spec.lon0, spec.lat0);
+    const p1 = loc.toLocal(spec.lon1, spec.lat1);
+    const boat = buildMandoviRiverboat(whitewash, spec.stripe, boatCabinMat, steelMat, beaconMat, spec.scale);
+    boat.position.set(p0.x, 0.25, p0.z);
+    rootGroup.add(boat);
+    refs.cruisingBoats.push({ mesh: boat, x0: p0.x, z0: p0.z, x1: p1.x, z1: p1.z, speed: spec.speed, phase: spec.phase });
+  }
+
   // Prevent Three.js frustum culling issues under MapLibre's custom Mercator projectionMatrix
   rootGroup.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) {
       o.frustumCulled = false;
     }
   });
+
+  // Exact bridge deck height lookup in world meters above water level
+  const sampleBridgeDeckHeight = (lat: number, lon: number): number | null => {
+    if (deckSegs.length === 0) return null;
+    const p = loc.toLocal(lon, lat);
+    let bestY: number | null = null;
+    for (let i = 0; i < deckSegs.length; i++) {
+      const s = deckSegs[i];
+      const abx = s.bx - s.ax;
+      const abz = s.bz - s.az;
+      const tRaw = ((p.x - s.ax) * abx + (p.z - s.az) * abz) / s.lenSq;
+      if (tRaw < -0.05 || tRaw > 1.05) continue;
+      const t = Math.max(0, Math.min(1, tRaw));
+      const cx = s.ax + abx * t;
+      const cz = s.az + abz * t;
+      const dist = Math.hypot(p.x - cx, p.z - cz);
+      if (dist <= s.halfW) {
+        const y = s.ay + (s.by - s.ay) * t;
+        if (bestY === null || y > bestY) bestY = y;
+      }
+    }
+    return bestY;
+  };
+
+  const getBridgeSpawnPoint = (nameQuery: string): { lat: number; lon: number; yaw: number; altM: number } | null => {
+    const low = nameQuery.toLowerCase();
+    const spec = bridgeSpawns.find((b) => low.includes(b.match));
+    if (!spec) return null;
+    const deckY = sampleBridgeDeckHeight(spec.lat, spec.lon) ?? (spec.style === 'new_zuari' ? 29.5 : 27.5);
+    return { lat: spec.lat, lon: spec.lon, yaw: spec.yaw, altM: deckY + 0.08 };
+  };
 
   // Single bright dual-sided coastal lighting rig for the entire Goa landmarks scene
   const hemi = new THREE.HemisphereLight(0xffe1ba, 0x3b483a, 1.35);
@@ -1178,6 +1415,7 @@ export async function loadGoaLandmarks3D(
     refs.lampMat.emissiveIntensity = tod === 'night' ? 3.2 : tod === 'sunset' ? 2.2 : 0.45;
     refs.pylonAccentMat.emissiveIntensity = tod === 'night' ? 2.6 : tod === 'sunset' ? 1.5 : 0.25;
     refs.observatoryGlassMat.emissiveIntensity = isDark ? 1.15 : 0.35;
+    refs.boatCabinMat.emissiveIntensity = tod === 'night' ? 2.8 : tod === 'sunset' ? 1.9 : 0.35;
     refs.beaconMat.emissiveIntensity = 2.4;
   };
   applyLightingToScenes('sunset');
@@ -1191,6 +1429,25 @@ export async function loadGoaLandmarks3D(
     }
     const pulse = 1.4 + Math.max(0, Math.sin(elapsed * 3.8)) * 2.4;
     refs.beaconMat.emissiveIntensity = pulse;
+
+    // Gentle Mandovi wave roll on moored casino ships
+    for (const mb of refs.mooredBoats) {
+      mb.mesh.rotation.z = Math.sin(elapsed * 0.8 + mb.phase) * 0.025;
+      mb.mesh.position.y = 0.25 + Math.sin(elapsed * 1.1 + mb.phase) * 0.16;
+    }
+    // Smooth back-and-forth Mandovi sunset cruise vessels
+    for (const cb of refs.cruisingBoats) {
+      const cycle = (elapsed * cb.speed + cb.phase) % 2;
+      const forward = cycle <= 1;
+      const u = forward ? cycle : 2 - cycle;
+      const x = cb.x0 + (cb.x1 - cb.x0) * u;
+      const z = cb.z0 + (cb.z1 - cb.z0) * u;
+      cb.mesh.position.set(x, 0.25 + Math.sin(elapsed * 1.3 + cb.phase) * 0.14, z);
+      const dx = forward ? cb.x1 - cb.x0 : cb.x0 - cb.x1;
+      const dz = forward ? cb.z1 - cb.z0 : cb.z0 - cb.z1;
+      cb.mesh.rotation.y = Math.atan2(dx, dz) + Math.PI;
+      cb.mesh.rotation.z = Math.sin(elapsed * 1.1 + cb.phase) * 0.02;
+    }
 
     if (tod !== lastTod) {
       lastTod = tod;
@@ -1233,5 +1490,5 @@ export async function loadGoaLandmarks3D(
     });
   };
 
-  return { lng: anchorLng, lat: anchorLat, altM: 0, scene, update, dispose };
+  return { lng: anchorLng, lat: anchorLat, altM: 0, scene, sampleBridgeDeckHeight, getBridgeSpawnPoint, update, dispose };
 }
