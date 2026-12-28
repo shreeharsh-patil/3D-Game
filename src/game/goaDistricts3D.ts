@@ -84,25 +84,39 @@ const CLEAR_ZONES: Array<{ lat: number; lon: number; radiusM: number }> = [
 ];
 
 const GOAN_HERITAGE_PALETTE: number[] = [
-  0xe3a835, // marigold ochre
-  0xcf6a4b, // terracotta coral
-  0x4679b4, // cobalt blue
-  0x8bc0ac, // mint pastel
-  0xf0e8d5, // warm ivory limewash
-  0xd4867e, // dusty Goan rose
-  0xebd173, // butter yellow
-  0x6da19b, // seafoam teal
-  0xe29258, // burnt saffron
-  0xefe6d8, // cream lime
+  0xd99b26, // deep marigold ochre
+  0xc85a3b, // Portuguese coral-terracotta
+  0x2f639f, // heritage indigo-blue
+  0x7cb89c, // pistachio-mint
+  0xf0e9da, // warm chalk ivory
+  0xcf7c74, // muted rose-salmon
+  0xe5c34c, // warm turmeric ochre
+  0x4c8a85, // coastal teal-sage
+  0xd67d47, // burnt saffron-sienna
+  0xe8dfd1, // limewashed cream
 ];
 
 const MODERN_PALETTE: number[] = [
-  0xdfd8cb,
-  0xcfd4d8,
-  0xe6dbc9,
-  0xcbd5cf,
-  0xdccfc4,
-  0xd5d8dc,
+  0xe2dad0,
+  0xcbd2d8,
+  0xe8dbc8,
+  0xc8d5cf,
+  0xdecfc2,
+  0xd4d9df,
+];
+
+const AWNING_PALETTE: number[] = [
+  0xb8292f, // crimson bazaar
+  0x1f629e, // coastal blue
+  0xd98a1c, // amber marigold
+  0x1d7a56, // emerald green
+];
+
+const BOUGAINVILLEA_PALETTE: number[] = [
+  0xcf1f72, // vivid magenta
+  0xe84a5f, // tropical coral
+  0xb81d4e, // deep crimson
+  0x9b2d8a, // royal purple
 ];
 
 const UMBRELLA_PALETTE: number[] = [
@@ -399,19 +413,192 @@ function makeTerracottaFallbackTex(): THREE.CanvasTexture {
   return finalizeCanvasTex(c, 1, 1, true);
 }
 
-function makeWoodFallbackTex(): THREE.CanvasTexture {
+/** Procedural weathered Goan teak/timber PBR set (avoids external wood_*.jpg 403) */
+function makeWoodTextures(): {
+  map: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
   const [c, ctx] = makeCanvas(256, 256);
-  ctx.fillStyle = '#76553a';
+  const [nc, nctx] = makeCanvas(256, 256);
+  const [rc, rctx] = makeCanvas(256, 256);
+
+  ctx.fillStyle = '#6e4c32';
   ctx.fillRect(0, 0, 256, 256);
-  for (let r = 0; r < 8; r++) {
-    const y = r * 32;
-    const rr = 104 + Math.floor(Math.random() * 26);
-    ctx.fillStyle = `rgb(${rr},${Math.floor(rr * 0.72)},${Math.floor(rr * 0.49)})`;
-    ctx.fillRect(0, y + 1, 256, 30);
-    ctx.fillStyle = 'rgba(36,22,12,0.5)';
+  nctx.fillStyle = '#8080ff';
+  nctx.fillRect(0, 0, 256, 256);
+  rctx.fillStyle = '#d4d4d4';
+  rctx.fillRect(0, 0, 256, 256);
+
+  const planks = 8;
+  const ph = 256 / planks;
+  for (let r = 0; r < planks; r++) {
+    const y = r * ph;
+    const tone = hashSeed(r * 7.3 + 1.4);
+    const rr = Math.floor(96 + tone * 34);
+    const gg = Math.floor(66 + tone * 24);
+    const bb = Math.floor(42 + tone * 16);
+    ctx.fillStyle = `rgb(${rr},${gg},${bb})`;
+    ctx.fillRect(0, y + 1, 256, ph - 2);
+
+    const roughBase = Math.floor(190 + tone * 36);
+    rctx.fillStyle = `rgb(${roughBase},${roughBase},${roughBase})`;
+    rctx.fillRect(0, y + 1, 256, ph - 2);
+
+    // Organic wavy wood grain streaks
+    for (let g = 0; g < 16; g++) {
+      const gy = y + 2 + ((g + 0.5) / 16) * (ph - 4);
+      const dark = hashSeed(r * 31 + g * 13) > 0.45;
+      ctx.strokeStyle = dark ? 'rgba(42,24,12,0.28)' : 'rgba(168,122,82,0.18)';
+      ctx.lineWidth = 0.8 + hashSeed(r * 19 + g * 5) * 1.1;
+      nctx.strokeStyle = dark ? 'rgba(116,118,255,0.45)' : 'rgba(140,138,255,0.35)';
+      nctx.lineWidth = 1.0;
+      ctx.beginPath();
+      nctx.beginPath();
+      const phase = hashSeed(r * 11 + g * 3) * Math.PI * 2;
+      for (let x = 0; x <= 256; x += 16) {
+        const wy = gy + Math.sin(x * 0.045 + phase) * 1.3;
+        if (x === 0) {
+          ctx.moveTo(x, wy);
+          nctx.moveTo(x, wy);
+        } else {
+          ctx.lineTo(x, wy);
+          nctx.lineTo(x, wy);
+        }
+      }
+      ctx.stroke();
+      nctx.stroke();
+    }
+
+    // Subtle knot or nail dimple
+    if (hashSeed(r * 17.7) > 0.55) {
+      const kx = 32 + hashSeed(r * 23.1) * 192;
+      const ky = y + ph * (0.3 + hashSeed(r * 29.4) * 0.4);
+      ctx.fillStyle = 'rgba(44,24,12,0.42)';
+      ctx.beginPath();
+      ctx.ellipse(kx, ky, 6, 3, 0.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Crisp plank seam groove
+    ctx.fillStyle = 'rgba(28,16,8,0.68)';
     ctx.fillRect(0, y, 256, 2);
+    nctx.fillStyle = 'rgb(128,88,238)';
+    nctx.fillRect(0, y, 256, 1);
+    nctx.fillStyle = 'rgb(128,168,238)';
+    nctx.fillRect(0, y + 1, 256, 1);
+    rctx.fillStyle = 'rgb(245,245,245)';
+    rctx.fillRect(0, y, 256, 2);
+
+    // Occasional plank end butt-joint
+    const jx = Math.floor(30 + hashSeed(r * 41.2) * 196);
+    ctx.fillStyle = 'rgba(28,16,8,0.45)';
+    ctx.fillRect(jx, y, 1.5, ph);
   }
-  return finalizeCanvasTex(c, 1, 1, true);
+
+  return {
+    map: finalizeCanvasTex(c, 1, 1, true),
+    normalMap: finalizeCanvasTex(nc, 1, 1, false),
+    roughnessMap: finalizeCanvasTex(rc, 1, 1, false),
+  };
+}
+
+/** Neutral white-and-shadow striped shop awning canvas (tinted by vertex colors) */
+function makeStripedAwningTex(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 128);
+  ctx.fillStyle = '#f8f6f0';
+  ctx.fillRect(0, 0, 256, 128);
+  const stripes = 8;
+  const sw = 256 / stripes;
+  for (let i = 0; i < stripes; i++) {
+    if (i % 2 === 0) {
+      ctx.fillStyle = '#d4d4d4';
+      ctx.fillRect(i * sw, 0, sw, 128);
+    } else {
+      ctx.fillStyle = '#6e6e6e';
+      ctx.fillRect(i * sw, 0, sw, 128);
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.fillRect(i * sw + 1, 0, 3, 128);
+  }
+  // Subtle canvas weave & hem band along bottom edge
+  ctx.fillStyle = 'rgba(255,255,255,0.82)';
+  ctx.fillRect(0, 108, 256, 5);
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.fillRect(0, 113, 256, 15);
+  return finalizeCanvasTex(c, 1, 1, true, THREE.ClampToEdgeWrapping);
+}
+
+/** Deep cobalt solar water-heater collector glass texture */
+function makeSolarPanelTex(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 256);
+  const grad = ctx.createLinearGradient(0, 0, 256, 256);
+  grad.addColorStop(0, '#0f2950');
+  grad.addColorStop(0.45, '#194580');
+  grad.addColorStop(1, '#0b1e3d');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle metallic cell grid
+  ctx.strokeStyle = 'rgba(185,212,240,0.48)';
+  ctx.lineWidth = 2;
+  for (let i = 1; i < 6; i++) {
+    const p = (i / 6) * 256;
+    ctx.beginPath();
+    ctx.moveTo(p, 8);
+    ctx.lineTo(p, 248);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(160,192,226,0.28)';
+  ctx.lineWidth = 1.5;
+  for (let j = 1; j < 10; j++) {
+    const p = (j / 10) * 256;
+    ctx.beginPath();
+    ctx.moveTo(8, p);
+    ctx.lineTo(248, p);
+    ctx.stroke();
+  }
+  // Anodized aluminum outer frame
+  ctx.strokeStyle = '#c8d0d8';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 246, 246);
+  return finalizeCanvasTex(c, 1, 1, true, THREE.ClampToEdgeWrapping);
+}
+
+/** Split-AC outdoor condenser box facade texture */
+function makeAcUnitTex(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(128, 96);
+  ctx.fillStyle = '#e6e4de';
+  ctx.fillRect(0, 0, 128, 96);
+  ctx.strokeStyle = '#9aa0a6';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(2, 2, 124, 92);
+
+  // Recessed dark fan grille
+  ctx.fillStyle = '#25292e';
+  ctx.beginPath();
+  ctx.arc(46, 48, 30, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#5c646c';
+  ctx.lineWidth = 2;
+  for (const r of [10, 19, 28]) {
+    ctx.beginPath();
+    ctx.arc(46, 48, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  // Crossbars & blades
+  ctx.fillStyle = '#383f47';
+  ctx.fillRect(43, 18, 6, 60);
+  ctx.fillRect(16, 45, 60, 6);
+
+  // Right louver panel
+  ctx.fillStyle = '#d4d2cb';
+  ctx.fillRect(88, 12, 30, 72);
+  ctx.fillStyle = '#8b9198';
+  for (let y = 18; y < 80; y += 7) {
+    ctx.fillRect(92, y, 22, 2);
+  }
+  return finalizeCanvasTex(c, 1, 1, true, THREE.ClampToEdgeWrapping);
 }
 
 function makeThatchTex(): THREE.CanvasTexture {
@@ -492,7 +679,7 @@ function makeCrosswalkTex(): THREE.CanvasTexture {
 }
 
 /**
- * Goan Portuguese heritage facade map (neutral plaster multiplied by vertexColors)
+ * Goan Portuguese heritage facade map (bright neutral plaster multiplied by vertexColors)
  * paired with a pure window-pane emissive map for warm glowing night interiors!
  */
 function makeHeritageFacadeTextures(): {
@@ -502,63 +689,87 @@ function makeHeritageFacadeTextures(): {
   const [c, ctx] = makeCanvas(512, 512);
   const [ec, ectx] = makeCanvas(512, 512);
 
-  // Bright neutral limewash plaster so vertex color tints walls authentically
-  ctx.fillStyle = '#ece9e1';
+  // Crisp bright limewash base so Fontainhas vertex colors stay vivid & true
+  ctx.fillStyle = '#f3f0e9';
   ctx.fillRect(0, 0, 512, 512);
   ectx.fillStyle = '#000000';
   ectx.fillRect(0, 0, 512, 512);
 
-  // Subtle tropical plaster variation & rain weathering
-  for (let i = 0; i < 4200; i++) {
+  // Subtle tropical monsoon limewash variation
+  for (let i = 0; i < 3800; i++) {
     const x = Math.random() * 512;
     const y = Math.random() * 512;
-    const a = 0.04 + Math.random() * 0.08;
-    ctx.fillStyle = Math.random() > 0.5 ? `rgba(255,255,255,${a})` : `rgba(80,72,62,${a})`;
-    ctx.fillRect(x, y, 4 + Math.random() * 8, 2 + Math.random() * 14);
+    const a = 0.03 + Math.random() * 0.065;
+    ctx.fillStyle = Math.random() > 0.5 ? `rgba(255,255,255,${a})` : `rgba(74,64,52,${a})`;
+    ctx.fillRect(x, y, 4 + Math.random() * 7, 2 + Math.random() * 14);
   }
 
-  // Two-story heritage band repeat (tiled every ~7.5m horizontally, ~7.5m vertically)
-  const floors = [24, 276];
-  // Decorative horizontal cornice mouldings
-  for (const fy of [0, 248, 260, 496]) {
-    ctx.fillStyle = 'rgba(255,255,255,0.68)';
+  // Classical whitewashed vertical pilasters separating window bays (with capital/base trim)
+  for (const px of [0, 118, 246, 374, 496]) {
+    ctx.fillStyle = 'rgba(255,254,250,0.88)';
+    ctx.fillRect(px, 0, 16, 512);
+    ctx.fillStyle = 'rgba(65,55,45,0.20)';
+    ctx.fillRect(px + 16, 0, 3, 512);
+    // Capital & base blocks per story
+    for (const cy of [12, 268]) {
+      ctx.fillStyle = '#fbfaf6';
+      ctx.fillRect(px - 3, cy, 22, 10);
+      ctx.fillStyle = 'rgba(60,50,40,0.28)';
+      ctx.fillRect(px - 2, cy + 10, 20, 4);
+    }
+  }
+
+  // Decorative horizontal cornice & dentil frieze mouldings
+  for (const fy of [0, 246, 260, 494]) {
+    ctx.fillStyle = '#fcfaf4';
     ctx.fillRect(0, fy, 512, 10);
-    ctx.fillStyle = 'rgba(65,58,52,0.28)';
-    ctx.fillRect(0, fy + 10, 512, 6);
+    ctx.fillStyle = 'rgba(62,52,42,0.32)';
+    ctx.fillRect(0, fy + 10, 512, 5);
+    if (fy === 0 || fy === 246) {
+      ctx.fillStyle = '#faf8f2';
+      for (let dx = 4; dx < 512; dx += 18) {
+        ctx.fillRect(dx, fy + 10, 9, 5);
+      }
+    }
   }
 
-  // Darker tropical monsoon dado base band along bottom of lower floor
-  const dadoGrad = ctx.createLinearGradient(0, 440, 0, 512);
-  dadoGrad.addColorStop(0, 'rgba(72,62,50,0)');
-  dadoGrad.addColorStop(1, 'rgba(54,44,34,0.34)');
+  // Warm weathered laterite/plaster dado band along ground floor base
+  const dadoGrad = ctx.createLinearGradient(0, 444, 0, 512);
+  dadoGrad.addColorStop(0, 'rgba(72,56,42,0)');
+  dadoGrad.addColorStop(1, 'rgba(54,40,28,0.36)');
   ctx.fillStyle = dadoGrad;
-  ctx.fillRect(0, 440, 512, 72);
+  ctx.fillRect(0, 444, 512, 68);
+  ctx.fillStyle = 'rgba(255,253,248,0.75)';
+  ctx.fillRect(0, 446, 512, 5);
 
-  const cols = [44, 172, 300, 428];
+  const floors = [22, 274];
+  const cols = [62, 190, 318, 446];
+  const shutterPalette = ['#1f3a4d', '#2b4d3b', '#5d262b', '#1d4f4f'];
   const litSeed = [
     [true, false, true, false],
-    [false, true, true, false],
+    [false, true, true, true],
   ];
 
   floors.forEach((fy, fIdx) => {
     cols.forEach((cx, cIdx) => {
       const w = 48;
-      const h = fIdx === 0 ? 132 : 124;
+      const h = fIdx === 0 ? 132 : 126;
       const x = cx - w * 0.5;
       const y = fy + 40;
       const archR = w * 0.5;
 
-      // White Portuguese carved architrave frame
-      ctx.fillStyle = '#f8f6f0';
+      // Crisp white Portuguese carved architrave surround & keystone crown
+      ctx.fillStyle = '#fdfbf6';
       ctx.beginPath();
-      ctx.arc(cx, y + archR, archR + 8, Math.PI, 0, false);
-      ctx.lineTo(x + w + 8, y + h + 8);
-      ctx.lineTo(x - 8, y + h + 8);
+      ctx.arc(cx, y + archR, archR + 9, Math.PI, 0, false);
+      ctx.lineTo(x + w + 9, y + h + 9);
+      ctx.lineTo(x - 9, y + h + 9);
       ctx.closePath();
       ctx.fill();
+      ctx.fillRect(cx - 7, y - 13, 14, 10); // keystone
 
-      // Deep dark recessed interior opening / oyster-shell glass panes
-      ctx.fillStyle = '#20262e';
+      // Recessed dark drop shadow inside architrave
+      ctx.fillStyle = '#1b222a';
       ctx.beginPath();
       ctx.arc(cx, y + archR, archR, Math.PI, 0, false);
       ctx.lineTo(x + w, y + h);
@@ -566,18 +777,18 @@ function makeHeritageFacadeTextures(): {
       ctx.closePath();
       ctx.fill();
 
-      // Faint reflective sky glass hint
-      ctx.fillStyle = 'rgba(130,165,190,0.22)';
+      // Subtle pearl-toned oyster-shell glass shimmer
+      ctx.fillStyle = 'rgba(176,198,214,0.28)';
       ctx.fillRect(x + 4, y + archR, w - 8, h - archR - 6);
 
-      // Louvered wooden side shutters folded open (classic Goan dark teak/indigo)
-      const shutterColor = (cIdx + fIdx) % 2 === 0 ? '#2b3d4a' : '#3a4a39';
+      // Louvered wooden side shutters folded open
+      const shutterColor = shutterPalette[(cIdx + fIdx * 2) % shutterPalette.length];
       ctx.fillStyle = shutterColor;
-      ctx.fillRect(x - 20, y + archR - 4, 16, h - archR + 6);
-      ctx.fillRect(x + w + 4, y + archR - 4, 16, h - archR + 6);
-      ctx.strokeStyle = 'rgba(20,20,20,0.45)';
+      ctx.fillRect(x - 20, y + archR - 2, 16, h - archR + 4);
+      ctx.fillRect(x + w + 4, y + archR - 2, 16, h - archR + 4);
+      ctx.strokeStyle = 'rgba(15,18,22,0.48)';
       ctx.lineWidth = 2;
-      for (let sy = y + archR + 4; sy < y + h; sy += 8) {
+      for (let sy = y + archR + 4; sy < y + h; sy += 7) {
         ctx.beginPath();
         ctx.moveTo(x - 19, sy);
         ctx.lineTo(x - 5, sy);
@@ -586,34 +797,46 @@ function makeHeritageFacadeTextures(): {
         ctx.stroke();
       }
 
-      // Window muntin crossbars
-      ctx.fillStyle = '#e8e4da';
+      // Traditional Goan white oyster-shell (*kapa*) window grid & diamond fanlight
+      ctx.fillStyle = '#f2eee5';
       ctx.fillRect(cx - 2, y + 4, 4, h - 4);
       ctx.fillRect(x, y + archR + 28, w, 4);
       ctx.fillRect(x, y + archR + 66, w, 4);
+      ctx.strokeStyle = '#efeae0';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, y + archR);
+      ctx.lineTo(x + 6, y + 10);
+      ctx.moveTo(cx, y + archR);
+      ctx.lineTo(x + w - 6, y + 10);
+      ctx.stroke();
 
-      // Upper-story delicate wrought-iron balcony & brackets
+      // Upper-story wrought-iron balcony & corbel brackets
       if (fIdx === 0) {
-        const by = y + h + 4;
-        ctx.fillStyle = 'rgba(42,38,34,0.65)';
-        ctx.fillRect(x - 16, by, w + 32, 6);
-        ctx.strokeStyle = '#1f2328';
-        ctx.lineWidth = 2.5;
-        ctx.strokeRect(x - 14, by - 26, w + 28, 26);
+        const by = y + h + 5;
+        ctx.fillStyle = 'rgba(38,34,30,0.72)';
+        ctx.fillRect(x - 16, by, w + 32, 7);
+        ctx.fillStyle = '#fbf9f4';
+        ctx.fillRect(x - 14, by + 7, 6, 12);
+        ctx.fillRect(x + w + 8, by + 7, 6, 12);
+        ctx.strokeStyle = '#181c22';
+        ctx.lineWidth = 2.6;
+        ctx.strokeRect(x - 14, by - 27, w + 28, 27);
         for (let bx = x - 10; bx < x + w + 14; bx += 7) {
           ctx.beginPath();
-          ctx.moveTo(bx, by - 26);
+          ctx.moveTo(bx, by - 27);
           ctx.lineTo(bx, by);
           ctx.stroke();
         }
       }
 
-      // Warm lit window panes in emissive map
+      // Warm lit evening tungsten window panes in emissive map
       if (litSeed[fIdx][cIdx]) {
         const g = ectx.createLinearGradient(0, y, 0, y + h);
-        g.addColorStop(0, '#ffd485');
-        g.addColorStop(0.55, '#ffaf4a');
-        g.addColorStop(1, '#c96f22');
+        const warm = (cIdx + fIdx) % 2 === 0;
+        g.addColorStop(0, warm ? '#ffe099' : '#ffd080');
+        g.addColorStop(0.55, warm ? '#ffb84d' : '#ff9f38');
+        g.addColorStop(1, '#c4641d');
         ectx.fillStyle = g;
         ectx.beginPath();
         ectx.arc(cx, y + archR, archR - 2, Math.PI, 0, false);
@@ -622,7 +845,7 @@ function makeHeritageFacadeTextures(): {
         ectx.closePath();
         ectx.fill();
 
-        // Keep muntin bars dark against lit window
+        // Crisp dark muntin bars silhouetted against lit room
         ectx.fillStyle = '#000000';
         ectx.fillRect(cx - 2, y + 4, 4, h - 4);
         ectx.fillRect(x, y + archR + 28, w, 4);
@@ -637,56 +860,64 @@ function makeHeritageFacadeTextures(): {
   };
 }
 
-/** Modern Panaji apartment facade with recessed balconies & warm lit rooms */
+/** Modern Panaji apartment facade with recessed balconies, parapet rails & warm lit rooms */
 function makeModernFacadeTextures(): {
   map: THREE.CanvasTexture;
   emissiveMap: THREE.CanvasTexture;
 } {
   const [c, ctx] = makeCanvas(512, 512);
   const [ec, ectx] = makeCanvas(512, 512);
-  ctx.fillStyle = '#e4e2dc';
+  ctx.fillStyle = '#e7e4de';
   ctx.fillRect(0, 0, 512, 512);
   ectx.fillStyle = '#000000';
   ectx.fillRect(0, 0, 512, 512);
 
-  for (let i = 0; i < 2000; i++) {
-    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(60,62,65,0.06)';
+  for (let i = 0; i < 2400; i++) {
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(58,60,64,0.065)';
     ctx.fillRect(Math.random() * 512, Math.random() * 512, 6, 4);
   }
 
   // 4 stories per texture tile (~12.8m)
   for (let f = 0; f < 4; f++) {
     const fy = f * 128;
-    // Floor slab line
-    ctx.fillStyle = '#d0cec8';
+    // Concrete floor slab band & crisp drip shadow
+    ctx.fillStyle = '#d3d0c9';
     ctx.fillRect(0, fy + 114, 512, 14);
-    ctx.fillStyle = 'rgba(20,24,28,0.22)';
+    ctx.fillStyle = 'rgba(20,24,28,0.28)';
     ctx.fillRect(0, fy + 110, 512, 4);
+    // Subtle vertical pilaster divider
+    ctx.fillStyle = 'rgba(246,244,238,0.72)';
+    for (let px = 0; px < 512; px += 128) ctx.fillRect(px, fy, 8, 114);
 
     for (let col = 0; col < 4; col++) {
       const x = col * 128 + 18;
-      const y = fy + 24;
+      const y = fy + 22;
       const w = 92;
-      const h = 72;
+      const h = 76;
       // Balcony recess shadow
-      ctx.fillStyle = '#2c343d';
+      ctx.fillStyle = '#252e38';
       ctx.fillRect(x, y, w, h);
-      // Window mullions
-      ctx.fillStyle = '#5a6672';
+      // Sliding glass door mullions
+      ctx.fillStyle = '#606d7a';
       ctx.fillRect(x + w * 0.5 - 2, y, 4, h);
-      ctx.fillRect(x, y + h * 0.5 - 2, w, 4);
-      // Light glass reflection
-      ctx.fillStyle = 'rgba(155,190,215,0.2)';
-      ctx.fillRect(x + 4, y + 4, w - 8, h * 0.45);
-      // Balcony glass/metal parapet rail
-      ctx.fillStyle = 'rgba(215,214,208,0.72)';
+      ctx.fillRect(x, y + h * 0.48 - 2, w, 4);
+      // Sky glass glint
+      ctx.fillStyle = 'rgba(155,194,220,0.22)';
+      ctx.fillRect(x + 4, y + 4, w - 8, h * 0.44);
+      // Balcony concrete/glass parapet rail
+      ctx.fillStyle = 'rgba(224,222,216,0.82)';
       ctx.fillRect(x - 4, y + h - 22, w + 8, 22);
-      ctx.fillStyle = '#2b3238';
-      ctx.fillRect(x - 4, y + h - 24, w + 8, 3);
+      ctx.fillStyle = '#242b33';
+      ctx.fillRect(x - 4, y + h - 25, w + 8, 3);
+      // Vertical steel balusters accent
+      ctx.fillStyle = 'rgba(42,48,54,0.4)';
+      for (let bx = x + 4; bx < x + w; bx += 14) {
+        ctx.fillRect(bx, y + h - 22, 2, 18);
+      }
 
-      const lit = hashSeed(f * 13 + col * 7 + 3) > 0.52;
+      const lit = hashSeed(f * 13 + col * 7 + 3) > 0.48;
       if (lit) {
-        ectx.fillStyle = hashSeed(f * 3 + col * 11) > 0.4 ? '#ffbe66' : '#ffe3ad';
+        ectx.fillStyle = hashSeed(f * 3 + col * 11) > 0.4 ? '#ffbe66' : '#ffe5b4';
         ectx.fillRect(x + 4, y + 4, w - 8, h - 28);
         ectx.fillStyle = '#000000';
         ectx.fillRect(x + w * 0.5 - 2, y, 4, h);
@@ -862,6 +1093,44 @@ function loadPbrSet(
 /*  1. Panaji Waterfront & Spawn Road Hero Corridor                           */
 /* -------------------------------------------------------------------------- */
 
+function clampCoastalSteps(pts: LocalPoint[]): LocalPoint[] {
+  if (pts.length < 2) return pts;
+  const out = pts.map((p) => ({ ...p }));
+  // Clamp steep quantized coastal DEM jumps (> 1.8m over ~12m) smoothly to min(a.y, b.y)
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < out.length - 1; i++) {
+      const a = out[i];
+      const b = out[i + 1];
+      const d = Math.max(1, Math.hypot(b.x - a.x, b.z - a.z));
+      const step = Math.abs(b.y - a.y);
+      const maxStep = 1.8 * Math.max(1, d / 12);
+      if (step > maxStep && Math.min(a.y, b.y) < 8.0) {
+        const floorY = Math.min(a.y, b.y);
+        const capY = pass === 0 ? floorY : floorY + Math.min(step * 0.2, 0.4);
+        if (a.y > capY) a.y = capY;
+        if (b.y > capY) b.y = capY;
+      }
+    }
+  }
+  // Gentle 3-tap smoothing so coastal shoreline transitions remain continuous & flat
+  const smoothed = out.map((p) => p.y);
+  for (let i = 1; i < out.length - 1; i++) {
+    if (out[i].y < 8.0) {
+      smoothed[i] = Math.min(
+        out[i].y,
+        out[i - 1].y * 0.25 + out[i].y * 0.5 + out[i + 1].y * 0.25,
+      );
+      if (Math.abs(out[i - 1].y - out[i + 1].y) < 1.0 && out[i - 1].y - out[i].y > 0.6) {
+        smoothed[i] = (out[i - 1].y + out[i + 1].y) * 0.5;
+      }
+    }
+  }
+  for (let i = 0; i < out.length; i++) {
+    out[i].y = Math.max(0.2, smoothed[i]);
+  }
+  return out;
+}
+
 function resamplePolyline(
   pts: LocalPoint[],
   maxStepM: number,
@@ -888,7 +1157,7 @@ function resamplePolyline(
       });
     }
   }
-  return out;
+  return clampCoastalSteps(out);
 }
 
 function buildRibbonGeo(
@@ -962,6 +1231,90 @@ function buildRibbonGeo(
   return geo;
 }
 
+/** Builds solid stone retaining wall skirts & end-caps down to <= -3.5m along coastal edges */
+function buildRibbonSkirtGeo(
+  pts: LocalPoint[],
+  halfW: number,
+  topOffsetY: number,
+  skirtBottomY: number,
+  tileM: number,
+): THREE.BufferGeometry | null {
+  if (pts.length < 2) return null;
+  const n = pts.length;
+  const sPos: number[] = [];
+  const sNorm: number[] = [];
+  const sUv: number[] = [];
+  let cum = 0;
+
+  const skirtY = (y: number) => (y < 6.0 ? Math.min(y + skirtBottomY, -3.5) : y + skirtBottomY);
+
+  for (let i = 0; i < n - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const segL = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    const tx = (b.x - a.x) / segL;
+    const tz = (b.z - a.z) / segL;
+    const rx = tz;
+    const rz = -tx;
+    const u0 = cum / tileM;
+    const u1 = (cum + segL) / tileM;
+    cum += segL;
+
+    const ayTop = a.y + topOffsetY;
+    const byTop = b.y + topOffsetY;
+    const ayBot = skirtY(a.y);
+    const byBot = skirtY(b.y);
+    const vA = Math.max(0.25, (ayTop - ayBot) / tileM);
+    const vB = Math.max(0.25, (byTop - byBot) / tileM);
+
+    for (const side of [-1, 1]) {
+      const ax = a.x + rx * halfW * side;
+      const az = a.z + rz * halfW * side;
+      const bx = b.x + rx * halfW * side;
+      const bz = b.z + rz * halfW * side;
+      sPos.push(
+        ax, ayBot, az, bx, byBot, bz, ax, ayTop, az,
+        ax, ayTop, az, bx, byBot, bz, bx, byTop, bz,
+      );
+      for (let k = 0; k < 6; k++) sNorm.push(rx * side, 0, rz * side);
+      sUv.push(u0, 0, u1, 0, u0, vA, u0, vA, u1, 0, u1, vB);
+    }
+  }
+
+  // Solid end caps so start/end of promenade or waterfront ribbon never shows an open underside
+  for (const endIdx of [0, n - 1]) {
+    const p = pts[endIdx];
+    const other = endIdx === 0 ? pts[1] : pts[n - 2];
+    const txRaw = p.x - other.x;
+    const tzRaw = p.z - other.z;
+    const tlen = Math.hypot(txRaw, tzRaw) || 1;
+    const tx = txRaw / tlen;
+    const tz = tzRaw / tlen;
+    const rx = tz;
+    const rz = -tx;
+    const lx = p.x - rx * halfW;
+    const lz = p.z - rz * halfW;
+    const rxx = p.x + rx * halfW;
+    const rzz = p.z + rz * halfW;
+    const yTop = p.y + topOffsetY;
+    const yBot = skirtY(p.y);
+    const uMax = (halfW * 2) / tileM;
+    const vH = Math.max(0.25, (yTop - yBot) / tileM);
+    sPos.push(
+      lx, yBot, lz, rxx, yBot, rzz, lx, yTop, lz,
+      lx, yTop, lz, rxx, yBot, rzz, rxx, yTop, rzz,
+    );
+    for (let k = 0; k < 6; k++) sNorm.push(tx, 0, tz);
+    sUv.push(0, 0, uMax, 0, 0, vH, 0, vH, uMax, 0, uMax, vH);
+  }
+
+  const skirt = new THREE.BufferGeometry();
+  skirt.setAttribute('position', new THREE.Float32BufferAttribute(sPos, 3));
+  skirt.setAttribute('normal', new THREE.Float32BufferAttribute(sNorm, 3));
+  skirt.setAttribute('uv', new THREE.Float32BufferAttribute(sUv, 2));
+  return skirt;
+}
+
 function buildOffsetSidewalkGeo(
   pts: LocalPoint[],
   offsetCenter: number,
@@ -969,6 +1322,7 @@ function buildOffsetSidewalkGeo(
   topOffsetY: number,
   skirtBottomY: number,
   tileM: number,
+  skirtOut?: THREE.BufferGeometry[],
 ): THREE.BufferGeometry | null {
   if (pts.length < 2) return null;
   const shifted: LocalPoint[] = [];
@@ -994,48 +1348,12 @@ function buildOffsetSidewalkGeo(
   const top = buildRibbonGeo(shifted, halfW, topOffsetY, tileM, tileM, false);
   if (!top) return null;
 
-  // Add side drop skirts on both sides so raised promenade never looks paper-thin
-  const n = shifted.length;
-  const sPos: number[] = [];
-  const sNorm: number[] = [];
-  const sUv: number[] = [];
-  let cum = 0;
-
-  for (let i = 0; i < n - 1; i++) {
-    const a = shifted[i];
-    const b = shifted[i + 1];
-    const segL = Math.hypot(b.x - a.x, b.z - a.z) || 1;
-    const tx = (b.x - a.x) / segL;
-    const tz = (b.z - a.z) / segL;
-    const rx = tz;
-    const rz = -tx;
-    const u0 = cum / tileM;
-    const u1 = (cum + segL) / tileM;
-    cum += segL;
-
-    for (const side of [-1, 1]) {
-      const ax = a.x + rx * halfW * side;
-      const az = a.z + rz * halfW * side;
-      const bx = b.x + rx * halfW * side;
-      const bz = b.z + rz * halfW * side;
-      const ayTop = a.y + topOffsetY;
-      const byTop = b.y + topOffsetY;
-      const ayBot = a.y + skirtBottomY;
-      const byBot = b.y + skirtBottomY;
-      sPos.push(
-        ax, ayBot, az, bx, byBot, bz, ax, ayTop, az,
-        ax, ayTop, az, bx, byBot, bz, bx, byTop, bz,
-      );
-      for (let k = 0; k < 6; k++) sNorm.push(rx * side, 0, rz * side);
-      sUv.push(u0, 0, u1, 0, u0, 0.25, u0, 0.25, u1, 0, u1, 0.25);
-    }
+  const skirt = buildRibbonSkirtGeo(shifted, halfW, topOffsetY, skirtBottomY, tileM);
+  if (skirtOut) {
+    if (skirt) skirtOut.push(skirt);
+    return top;
   }
-
-  const skirt = new THREE.BufferGeometry();
-  skirt.setAttribute('position', new THREE.Float32BufferAttribute(sPos, 3));
-  skirt.setAttribute('normal', new THREE.Float32BufferAttribute(sNorm, 3));
-  skirt.setAttribute('uv', new THREE.Float32BufferAttribute(sUv, 2));
-  return mergeGeoList([top, skirt]);
+  return skirt ? mergeGeoList([top, skirt]) : top;
 }
 
 function buildPanajiWaterfrontCorridor(
@@ -1126,11 +1444,20 @@ function buildPanajiWaterfrontCorridor(
     roughness: 0.38,
     metalness: 0.78,
   });
-  mats.push(asphaltMat, markingsMat, pavingMat, kerbMat, ironMat, brassMat, crosswalkMat, signPoleMat);
+  const retainingMat = new THREE.MeshStandardMaterial({
+    map: concreteFallback,
+    color: 0xa69f93,
+    roughness: 0.9,
+    metalness: 0.04,
+    side: THREE.DoubleSide,
+  });
+  loadPbrSet(loader, 'concrete', retainingMat, texs, 1, 1, 0.7);
+  mats.push(asphaltMat, markingsMat, pavingMat, kerbMat, ironMat, brassMat, crosswalkMat, signPoleMat, retainingMat);
 
   const roadGeos: THREE.BufferGeometry[] = [];
   const markGeos: THREE.BufferGeometry[] = [];
   const sidewalkGeos: THREE.BufferGeometry[] = [];
+  const retainingGeos: THREE.BufferGeometry[] = [];
   const roadSegs: RoadSegment2D[] = [];
 
   const kerbMatrices: THREE.Matrix4[] = [];
@@ -1151,7 +1478,7 @@ function buildPanajiWaterfrontCorridor(
   const tmpScale = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0);
 
-  const heroNameRe = /Avenida Dom Jo|Dayanand Bandodkar|DB Marg|Pra.a da Igreja|Rua 31 de Janeiro|Rua de Our.m|Swami Vivekanand|18th June/;
+  const heroNameRe = /Avenida Dom Jo|Dayanand Bandodkar|DB Marg|Pra.a da Igreja|Rua 31 de Janeiro|Rua de Our.m|Swami Vivekanand|18th June|Mahatma Gandhi|Cunha Rivara/;
 
   for (const rd of roads) {
     const ptsRaw = rd.p;
@@ -1164,14 +1491,20 @@ function buildPanajiWaterfrontCorridor(
         currentRun = [];
         return;
       }
-      const resampled = resamplePolyline(currentRun, 14, getElevationM);
+      const resampled = resamplePolyline(currentRun, 12, getElevationM);
       const halfW = rd.c <= 1 ? 4.8 : rd.c === 2 ? 3.25 : rd.c === 3 ? 3.4 : 2.85;
       const isHero = heroNameRe.test(rd.n);
 
-      const rg = buildRibbonGeo(resampled, halfW, 0.14, 4.5, 4.5, false);
+      const rg = buildRibbonGeo(resampled, halfW, 0.06, 4.5, 4.5, false);
       if (rg) roadGeos.push(rg);
 
-      const mg = buildRibbonGeo(resampled, halfW * 0.96, 0.165, 1, 12.0, true);
+      const isCoastalRun = resampled.some((p) => p.y < 5.5);
+      if (isHero || isCoastalRun) {
+        const roadSkirt = buildRibbonSkirtGeo(resampled, halfW, 0.06, -3.5, 4.2);
+        if (roadSkirt) retainingGeos.push(roadSkirt);
+      }
+
+      const mg = buildRibbonGeo(resampled, halfW * 0.96, 0.08, 1, 12.0, true);
       if (mg) markGeos.push(mg);
 
       // Register segments for building road-clearance checks & crosswalks
@@ -1205,11 +1538,11 @@ function buildPanajiWaterfrontCorridor(
           resampled.some((p) => p.lat >= 15.488 && p.lat <= 15.502 && p.lon >= 73.814 && p.lon <= 73.8345);
 
         if (isRiverfront) {
-          const sw = buildOffsetSidewalkGeo(resampled, -(halfW + 1.55), 1.45, 0.24, -0.5, 3.2);
+          const sw = buildOffsetSidewalkGeo(resampled, -(halfW + 1.55), 1.45, 0.16, -3.5, 3.2, retainingGeos);
           if (sw) sidewalkGeos.push(sw);
-        } else if (/Pra.a da Igreja|Rua 31 de Janeiro|Rua de Our.m/.test(rd.n)) {
-          const swL = buildOffsetSidewalkGeo(resampled, -(halfW + 1.05), 0.95, 0.22, -0.45, 2.8);
-          const swR = buildOffsetSidewalkGeo(resampled, halfW + 1.05, 0.95, 0.22, -0.45, 2.8);
+        } else if (/Pra.a da Igreja|Rua 31 de Janeiro|Rua de Our.m|18th June|Mahatma Gandhi/.test(rd.n)) {
+          const swL = buildOffsetSidewalkGeo(resampled, -(halfW + 1.05), 0.95, 0.16, -3.5, 2.8, retainingGeos);
+          const swR = buildOffsetSidewalkGeo(resampled, halfW + 1.05, 0.95, 0.16, -3.5, 2.8, retainingGeos);
           if (swL) sidewalkGeos.push(swL);
           if (swR) sidewalkGeos.push(swR);
         }
@@ -1238,7 +1571,7 @@ function buildPanajiWaterfrontCorridor(
               const t = d / segLen;
               const px = a.x + (b.x - a.x) * t;
               const pz = a.z + (b.z - a.z) * t;
-              const py = a.y + (b.y - a.y) * t + 0.22;
+              const py = a.y + (b.y - a.y) * t + 0.14;
               tmpQuat.setFromAxisAngle(up, yaw);
               tmpScale.set(0.28, 0.22, 1.38);
 
@@ -1267,7 +1600,7 @@ function buildPanajiWaterfrontCorridor(
               const py = a.y + (b.y - a.y) * t;
               lampTransforms.push({
                 x: px - rx * (halfW + 0.72),
-                y: py + 0.22,
+                y: py + 0.16,
                 z: pz - rz * (halfW + 0.72),
                 yaw: Math.atan2(rx, rz), // arm reaches inward toward road center!
               });
@@ -1291,7 +1624,7 @@ function buildPanajiWaterfrontCorridor(
               const py = a.y + (b.y - a.y) * t;
               bollardTransforms.push({
                 x: px - rx * (halfW + 0.55),
-                y: py + 0.24,
+                y: py + 0.16,
                 z: pz - rz * (halfW + 0.55),
               });
               bollardDist += 10.5;
@@ -1334,12 +1667,12 @@ function buildPanajiWaterfrontCorridor(
   const promPts: LocalPoint[] = resamplePolyline(
     promWaypoints.map(([lat, lon]) => {
       const l = loc.toLocal(lon, lat);
-      return { x: l.x, z: l.z, lat, lon, y: Math.max(0.35, getElevationM(lat, lon)) };
+      return { x: l.x, z: l.z, lat, lon, y: Math.max(0.25, getElevationM(lat, lon)) };
     }),
     12,
     getElevationM,
   );
-  const promDeck = buildOffsetSidewalkGeo(promPts, -4.6, 3.2, 0.28, -2.5, 3.6);
+  const promDeck = buildOffsetSidewalkGeo(promPts, -4.6, 3.2, 0.16, -3.5, 3.6, retainingGeos);
   if (promDeck) sidewalkGeos.push(promDeck);
 
   // Build Mandovi seawall balustrade along northern edge of promenade
@@ -1362,9 +1695,9 @@ function buildPanajiWaterfrontCorridor(
     const az = a.z + rz * Math.abs(promEdgeOffset) * sign;
     const bx = b.x + rx * Math.abs(promEdgeOffset) * sign;
     const bz = b.z + rz * Math.abs(promEdgeOffset) * sign;
-    const midY = (a.y + b.y) * 0.5 + 0.28;
+    const midY = (a.y + b.y) * 0.5 + 0.16;
 
-    seawallPosts.push({ x: ax, y: a.y + 0.28, z: az, yaw });
+    seawallPosts.push({ x: ax, y: a.y + 0.16, z: az, yaw });
     tmpQuat.setFromAxisAngle(up, yaw);
 
     // Top & bottom iron rails
@@ -1378,14 +1711,14 @@ function buildPanajiWaterfrontCorridor(
     const count = Math.max(1, Math.floor(segLen / 0.85));
     for (let k = 1; k < count; k++) {
       const t = k / count;
-      tmpPos.set(ax + (bx - ax) * t, a.y + (b.y - a.y) * t + 0.98, az + (bz - az) * t);
+      tmpPos.set(ax + (bx - ax) * t, a.y + (b.y - a.y) * t + 0.86, az + (bz - az) * t);
       tmpScale.set(0.04, 0.68, 0.04);
       tmpMat.compose(tmpPos, tmpQuat, tmpScale);
       picketMatrices.push(tmpMat.clone());
     }
   }
 
-  // Merge road ribbon, lane markings, and sidewalks (3 draw calls total!)
+  // Merge road ribbon, lane markings, sidewalks, and solid retaining wall skirts (4 draw calls total!)
   const mergedRoad = mergeGeoList(roadGeos);
   if (mergedRoad) {
     geos.push(mergedRoad);
@@ -1403,12 +1736,17 @@ function buildPanajiWaterfrontCorridor(
     geos.push(mergedSidewalk);
     group.add(noCull(new THREE.Mesh(mergedSidewalk, pavingMat)));
   }
+  const mergedRetaining = mergeGeoList(retainingGeos);
+  if (mergedRetaining) {
+    geos.push(mergedRetaining);
+    group.add(noCull(new THREE.Mesh(mergedRetaining, retainingMat)));
+  }
 
   // Zebra crosswalks near junctions
   nodeHits.forEach((hit) => {
     if (hit.count < 2 || crosswalkMatrices.length >= 48) return;
     tmpQuat.setFromAxisAngle(up, hit.yaw);
-    tmpPos.set(hit.x + Math.sin(hit.yaw) * 4.5, hit.y + 0.185, hit.z + Math.cos(hit.yaw) * 4.5);
+    tmpPos.set(hit.x + Math.sin(hit.yaw) * 4.5, hit.y + 0.095, hit.z + Math.cos(hit.yaw) * 4.5);
     tmpScale.set(1, 1, 1);
     tmpMat.compose(tmpPos, tmpQuat, tmpScale);
     crosswalkMatrices.push(tmpMat.clone());
@@ -1533,7 +1871,7 @@ function buildPanajiWaterfrontCorridor(
 
         tmpPos.set(
           p.x + Math.sin(p.yaw) * 1.15,
-          p.y + 0.08,
+          p.y - 0.06,
           p.z + Math.cos(p.yaw) * 1.15,
         );
         tmpMat.compose(tmpPos, tmpQuat, tmpScale);
@@ -1713,12 +2051,107 @@ function buildFallbackFontainhasBuildings(
   return out;
 }
 
-/** Builds a clean pitched hip roof directly matching an arbitrary footprint ring */
+/** Uniform outward miter expansion for footprint rings (assumes signedAreaXZ < 0) */
+function expandRingOutward(
+  pts: Array<{ x: number; z: number }>,
+  expandM: number,
+): Array<{ x: number; z: number }> {
+  const n = pts.length;
+  if (n < 3) return pts.map((p) => ({ x: p.x, z: p.z }));
+  const normals: Array<{ x: number; z: number }> = [];
+  for (let i = 0; i < n; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const len = Math.hypot(dx, dz) || 1;
+    // Left-hand outward normal for signedAreaXZ < 0
+    normals.push({ x: -dz / len, z: dx / len });
+  }
+  const out: Array<{ x: number; z: number }> = [];
+  for (let i = 0; i < n; i++) {
+    const nPrev = normals[(i - 1 + n) % n];
+    const nCurr = normals[i];
+    let bx = nPrev.x + nCurr.x;
+    let bz = nPrev.z + nCurr.z;
+    const blen = Math.hypot(bx, bz);
+    if (blen < 0.05) {
+      out.push({ x: pts[i].x + nCurr.x * expandM, z: pts[i].z + nCurr.z * expandM });
+    } else {
+      bx /= blen;
+      bz /= blen;
+      const dot = bx * nCurr.x + bz * nCurr.z;
+      const miterLen = Math.max(expandM * 0.65, Math.min(expandM * 1.55, expandM / Math.max(0.45, dot)));
+      out.push({ x: pts[i].x + bx * miterLen, z: pts[i].z + bz * miterLen });
+    }
+  }
+  return out;
+}
+
+function makeBeamBetween(
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  radius: number,
+  radialSegs = 6,
+): THREE.BufferGeometry | null {
+  const dir = new THREE.Vector3(bx - ax, by - ay, bz - az);
+  const len = dir.length();
+  if (len < 0.25) return null;
+  const g = new THREE.CylinderGeometry(radius, radius, len + radius * 1.4, radialSegs);
+  const q = new THREE.Quaternion().setFromUnitVectors(
+    new THREE.Vector3(0, 1, 0),
+    dir.normalize(),
+  );
+  g.applyQuaternion(q);
+  g.translate((ax + bx) * 0.5, (ay + by) * 0.5, (az + bz) * 0.5);
+  return g;
+}
+
+function makeQuadGeo(
+  a: [number, number, number],
+  b: [number, number, number],
+  c: [number, number, number],
+  d: [number, number, number],
+  uScale: number,
+  vScale: number,
+  nx: number,
+  ny: number,
+  nz: number,
+): THREE.BufferGeometry {
+  const pos = new Float32Array([
+    a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2],
+    a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2],
+  ]);
+  const norm = new Float32Array([
+    nx, ny, nz, nx, ny, nz, nx, ny, nz,
+    nx, ny, nz, nx, ny, nz, nx, ny, nz,
+  ]);
+  const uv = new Float32Array([
+    0, 0, uScale, 0, uScale, vScale,
+    0, 0, uScale, vScale, 0, vScale,
+  ]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return g;
+}
+
+/**
+ * Builds a pitched Mangalore clay-tile hip roof with +0.65m uniform eaves overhang,
+ * raised terracotta ridge & hip cap beams, and crisp dark timber fascia & soffit underside.
+ */
 function buildPitchedHipRoofGeo(
   pts: Array<{ x: number; z: number }>,
   eaveY: number,
   ridgeH: number,
   overhangM: number,
+  ridgeOut: THREE.BufferGeometry[],
+  timberOut: THREE.BufferGeometry[],
 ): THREE.BufferGeometry | null {
   if (pts.length < 3) return null;
   let cx = 0;
@@ -1730,15 +2163,9 @@ function buildPitchedHipRoofGeo(
   cx /= pts.length;
   cz /= pts.length;
 
-  // Ensure CCW winding in (x, -z) plane -> outward upward normals
-  const outer = pts.map((p) => {
-    const dx = p.x - cx;
-    const dz = p.z - cz;
-    const d = Math.hypot(dx, dz) || 1;
-    return { x: p.x + (dx / d) * overhangM, z: p.z + (dz / d) * overhangM };
-  });
+  const outer = expandRingOutward(pts, overhangM);
 
-  // Compute longest axis so pitched roof forms a realistic Goan ridge line rather than a blunt pyramid!
+  // Compute longest axis so pitched roof forms an authentic Goan ridge line
   let maxD2 = 0;
   let ux = 1;
   let uz = 0;
@@ -1763,14 +2190,14 @@ function buildPitchedHipRoofGeo(
     if (u < minU) minU = u;
     if (u > maxU) maxU = u;
   }
-  const ridgeHalf = Math.max(0.2, (maxU - minU) * 0.28);
+  const ridgeHalf = Math.max(0.25, (maxU - minU) * 0.28);
 
   const inner = outer.map((p) => {
     const du = (p.x - cx) * ux + (p.z - cz) * uz;
     const clampedU = Math.max(-ridgeHalf, Math.min(ridgeHalf, du));
     return {
-      x: cx + ux * clampedU + (p.x - cx - ux * du) * 0.14,
-      z: cz + uz * clampedU + (p.z - cz - uz * du) * 0.14,
+      x: cx + ux * clampedU + (p.x - cx - ux * du) * 0.12,
+      z: cz + uz * clampedU + (p.z - cz - uz * du) * 0.12,
     };
   });
 
@@ -1787,7 +2214,7 @@ function buildPitchedHipRoofGeo(
     const slopeU = edgeLen / 2.6;
     const slopeV = Math.hypot(ridgeH, 2.2) / 2.2;
 
-    // Two roof slope quads
+    // Two roof slope quads (CCW outward-upward winding for signedAreaXZ < 0)
     pos.push(
       o0.x, eaveY, o0.z,
       o1.x, eaveY, o1.z,
@@ -1801,6 +2228,61 @@ function buildPitchedHipRoofGeo(
       0, 0, slopeU, 0, slopeU, slopeV,
       0, 0, slopeU, slopeV, 0, slopeV,
     );
+
+    // Crisp dark timber fascia board hanging directly under eave overhang
+    if (edgeLen > 0.35) {
+      const tx = (o1.x - o0.x) / edgeLen;
+      const tz = (o1.z - o0.z) / edgeLen;
+      const fascia = new THREE.BoxGeometry(0.08, 0.24, edgeLen + 0.08);
+      fascia.rotateY(Math.atan2(tx, tz));
+      fascia.translate(
+        (o0.x + o1.x) * 0.5,
+        eaveY - 0.1,
+        (o0.z + o1.z) * 0.5,
+      );
+      applyBoxUVs(fascia, 2.2);
+      timberOut.push(fascia);
+
+      // Horizontal soffit underside closing the gap between wall ring and +0.65m overhang
+      const w0 = pts[i];
+      const w1 = pts[j];
+      const soffit = makeQuadGeo(
+        [w0.x, eaveY - 0.18, w0.z],
+        [o0.x, eaveY - 0.18, o0.z],
+        [o1.x, eaveY - 0.18, o1.z],
+        [w1.x, eaveY - 0.18, w1.z],
+        edgeLen / 2.2,
+        overhangM / 2.2,
+        0, -1, 0,
+      );
+      timberOut.push(soffit);
+    }
+
+    // Raised terracotta diagonal hip ridge cap beam from eave corner to ridge corner
+    const hipCap = makeBeamBetween(
+      o0.x, eaveY + 0.03, o0.z,
+      i0.x, eaveY + ridgeH + 0.06, i0.z,
+      0.095,
+      5,
+    );
+    if (hipCap) {
+      applyBoxUVs(hipCap, 1.4);
+      ridgeOut.push(hipCap);
+    }
+  }
+
+  // Primary raised terracotta ridge cap spine along longest axis
+  const rA = { x: cx - ux * ridgeHalf, z: cz - uz * ridgeHalf };
+  const rB = { x: cx + ux * ridgeHalf, z: cz + uz * ridgeHalf };
+  const spineCap = makeBeamBetween(
+    rA.x, eaveY + ridgeH + 0.08, rA.z,
+    rB.x, eaveY + ridgeH + 0.08, rB.z,
+    0.15,
+    6,
+  );
+  if (spineCap) {
+    applyBoxUVs(spineCap, 1.4);
+    ridgeOut.push(spineCap);
   }
 
   const g = new THREE.BufferGeometry();
@@ -1810,10 +2292,11 @@ function buildPitchedHipRoofGeo(
   return g;
 }
 
-/** Builds flat roof slab + concrete parapet rim + optional rooftop water tank / bulkhead */
+/** Builds flat roof slab + concrete parapet rim w/ coping cap + staircase bulkhead penthouse */
 function buildFlatRoofGeo(
   pts: Array<{ x: number; z: number }>,
   roofY: number,
+  area: number,
   seed: number,
 ): THREE.BufferGeometry | null {
   const shape = new THREE.Shape();
@@ -1829,22 +2312,32 @@ function buildFlatRoofGeo(
   applyBoxUVs(slab, 6.0);
 
   const pieces: THREE.BufferGeometry[] = [slab];
-  // Concrete parapet perimeter wall (0.95m tall)
-  const ph = 0.95;
+  // Concrete parapet perimeter wall (0.98m tall) + overhanging coping ledge cap
+  const ph = 0.98;
   const pt = 0.34;
   for (let i = 0; i < pts.length; i++) {
     const a = pts[i];
     const b = pts[(i + 1) % pts.length];
     const len = Math.hypot(b.x - a.x, b.z - a.z);
     if (len < 0.8) continue;
+    const yaw = Math.atan2(b.x - a.x, b.z - a.z);
+    const mx = (a.x + b.x) * 0.5;
+    const mz = (a.z + b.z) * 0.5;
+
     const wall = new THREE.BoxGeometry(pt, ph, len + pt);
-    wall.rotateY(Math.atan2(b.x - a.x, b.z - a.z));
-    wall.translate((a.x + b.x) * 0.5, roofY + ph * 0.5, (a.z + b.z) * 0.5);
+    wall.rotateY(yaw);
+    wall.translate(mx, roofY + ph * 0.5, mz);
     applyBoxUVs(wall, 4.0);
     pieces.push(wall);
+
+    const coping = new THREE.BoxGeometry(pt + 0.16, 0.14, len + pt + 0.14);
+    coping.rotateY(yaw);
+    coping.translate(mx, roofY + ph + 0.06, mz);
+    applyBoxUVs(coping, 3.0);
+    pieces.push(coping);
   }
 
-  // Rooftop stair bulkhead or water tank cylinder
+  // Rooftop staircase bulkhead penthouse w/ projecting weather slab lip
   let cx = 0;
   let cz = 0;
   for (const p of pts) {
@@ -1853,19 +2346,148 @@ function buildFlatRoofGeo(
   }
   cx /= pts.length;
   cz /= pts.length;
-  if (hashSeed(seed * 2.1) > 0.38) {
-    const box = new THREE.BoxGeometry(2.8, 2.2, 2.4);
-    box.translate(cx, roofY + 1.1, cz);
+  if (area >= 48 || hashSeed(seed * 2.1) > 0.3) {
+    const bw = area >= 180 ? 3.5 : 2.9;
+    const bd = area >= 180 ? 2.9 : 2.5;
+    const bh = 2.65;
+    const bx = cx + (hashSeed(seed * 3.7) - 0.5) * 1.4;
+    const bz = cz + (hashSeed(seed * 5.3) - 0.5) * 1.4;
+    const box = new THREE.BoxGeometry(bw, bh, bd);
+    box.translate(bx, roofY + bh * 0.5, bz);
     applyBoxUVs(box, 4.0);
-    pieces.push(box);
-  } else {
-    const tank = new THREE.CylinderGeometry(0.95, 0.95, 1.5, 10);
-    tank.translate(cx + 0.8, roofY + 0.75, cz);
-    applyBoxUVs(tank, 3.0);
-    pieces.push(tank);
+    const cap = new THREE.BoxGeometry(bw + 0.45, 0.2, bd + 0.45);
+    cap.translate(bx, roofY + bh + 0.1, bz);
+    applyBoxUVs(cap, 3.5);
+    pieces.push(box, cap);
   }
 
   return mergeGeoList(pieces);
+}
+
+/** Builds a ribbed black cylindrical Sintex rooftop water tank geometry */
+function buildSintexTankGeo(): THREE.BufferGeometry {
+  const profile: THREE.Vector2[] = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.68, 0.0),
+    new THREE.Vector2(0.68, 0.22),
+    new THREE.Vector2(0.73, 0.26),
+    new THREE.Vector2(0.73, 0.36),
+    new THREE.Vector2(0.68, 0.40),
+    new THREE.Vector2(0.68, 0.62),
+    new THREE.Vector2(0.73, 0.66),
+    new THREE.Vector2(0.73, 0.76),
+    new THREE.Vector2(0.68, 0.80),
+    new THREE.Vector2(0.68, 1.05),
+    new THREE.Vector2(0.72, 1.10),
+    new THREE.Vector2(0.70, 1.24),
+    new THREE.Vector2(0.56, 1.32),
+    new THREE.Vector2(0.26, 1.36),
+    new THREE.Vector2(0.26, 1.44),
+    new THREE.Vector2(0.0, 1.44),
+  ];
+  const tank = new THREE.LatheGeometry(profile, 14);
+  tank.computeVertexNormals();
+  return tank;
+}
+
+/** Builds broad layered tropical rain-tree canopy geometry (Samanea saman) */
+function buildRainTreeCanopyGeo(): THREE.BufferGeometry {
+  const lobes: Array<[number, number, number, number, number, number]> = [
+    [0, 6.4, 0, 3.6, 1.45, 3.4],
+    [-2.4, 5.7, 1.1, 2.35, 1.15, 2.15],
+    [2.3, 5.9, -0.8, 2.5, 1.2, 2.3],
+    [0.5, 5.6, 2.2, 2.15, 1.05, 2.0],
+    [-0.9, 5.8, -2.1, 2.2, 1.1, 2.05],
+    [0.1, 7.25, 0.2, 2.4, 1.05, 2.25],
+  ];
+  const parts: THREE.BufferGeometry[] = [];
+  for (const [x, y, z, sx, sy, sz] of lobes) {
+    const g = new THREE.IcosahedronGeometry(1, 1);
+    g.scale(sx, sy, sz);
+    g.translate(x, y, z);
+    parts.push(g);
+  }
+  return mergeGeoList(parts)!;
+}
+
+function buildRainTreeTrunkGeo(): THREE.BufferGeometry {
+  const main = new THREE.CylinderGeometry(0.32, 0.52, 4.8, 7);
+  main.translate(0, 2.1, 0);
+  const limbs: THREE.BufferGeometry[] = [main];
+  for (const [yaw, tilt, len] of [
+    [0.4, 0.62, 3.2],
+    [2.1, 0.68, 3.0],
+    [3.8, 0.6, 3.1],
+    [5.2, 0.65, 2.8],
+  ]) {
+    const b = new THREE.CylinderGeometry(0.11, 0.2, len, 5);
+    b.translate(0, len * 0.5, 0);
+    b.rotateZ(tilt);
+    b.rotateY(yaw);
+    b.translate(0, 3.7, 0);
+    limbs.push(b);
+  }
+  return mergeGeoList(limbs)!;
+}
+
+/** Builds lush multi-lobe bougainvillea bush base foliage & blossom overlay */
+function buildBougainvilleaGeos(): { leaf: THREE.BufferGeometry; bloom: THREE.BufferGeometry } {
+  const leafParts: THREE.BufferGeometry[] = [];
+  const bloomParts: THREE.BufferGeometry[] = [];
+  const clusters: Array<[number, number, number, number]> = [
+    [0, 0.62, 0, 0.78],
+    [-0.58, 0.48, 0.28, 0.55],
+    [0.56, 0.52, -0.22, 0.58],
+    [0.14, 0.44, 0.56, 0.48],
+    [-0.25, 0.46, -0.52, 0.5],
+  ];
+  for (const [x, y, z, r] of clusters) {
+    const lf = new THREE.IcosahedronGeometry(r, 0);
+    lf.scale(1.12, 0.85, 1.08);
+    lf.translate(x, y, z);
+    leafParts.push(lf);
+
+    const bl = new THREE.DodecahedronGeometry(r * 0.58, 0);
+    bl.scale(1.15, 0.72, 1.15);
+    bl.translate(x * 1.08, y + r * 0.46, z * 1.08);
+    bloomParts.push(bl);
+  }
+  return {
+    leaf: mergeGeoList(leafParts)!,
+    bloom: mergeGeoList(bloomParts)!,
+  };
+}
+
+function findNearestRoadInfo(
+  x: number,
+  z: number,
+  roadSegs: RoadSegment2D[],
+  maxDist = 42,
+): { dist: number; seg: RoadSegment2D; px: number; pz: number } | null {
+  let bestDist = maxDist;
+  let bestSeg: RoadSegment2D | null = null;
+  let bestPx = 0;
+  let bestPz = 0;
+  for (let i = 0; i < roadSegs.length; i++) {
+    const s = roadSegs[i];
+    if (Math.abs(x - (s.ax + s.bx) * 0.5) > maxDist + 45 || Math.abs(z - (s.az + s.bz) * 0.5) > maxDist + 45) {
+      continue;
+    }
+    const dx = s.bx - s.ax;
+    const dz = s.bz - s.az;
+    const l2 = dx * dx + dz * dz;
+    const t = l2 < 1e-6 ? 0 : Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / l2));
+    const px = s.ax + t * dx;
+    const pz = s.az + t * dz;
+    const d = Math.hypot(x - px, z - pz);
+    if (d < bestDist) {
+      bestDist = d;
+      bestSeg = s;
+      bestPx = px;
+      bestPz = pz;
+    }
+  }
+  return bestSeg ? { dist: bestDist, seg: bestSeg, px: bestPx, pz: bestPz } : null;
 }
 
 async function buildPanajiArchitecture(
@@ -1902,21 +2524,16 @@ async function buildPanajiArchitecture(
     return { x: l.x, z: l.z, r: z.radiusM };
   });
 
-  // Sort closest to Church Square / Fontainhas / Avenida waterfront and cap smoothly at 440 hero footprints
+  // Sort closest to Church Square / Fontainhas / Avenida waterfront & include Campal/Miramar/Altinho (up to 560)
   const scored = rawBuildings
     .filter((b) => Array.isArray(b.ring) && b.ring.length >= 3)
     .map((b, idx) => {
-      let cx = 0;
-      let cz = 0;
       const pts: Array<{ x: number; z: number; lat: number; lon: number }> = [];
       for (let i = 0; i < b.ring.length; i++) {
         const [lon, lat] = b.ring[i];
         const l = loc.toLocal(lon, lat);
         pts.push({ x: l.x, z: l.z, lat, lon });
-        cx += l.x;
-        cz += l.z;
       }
-      // Drop closing duplicate vertex if present
       if (
         pts.length > 3 &&
         Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].z - pts[pts.length - 1].z) < 0.2
@@ -1924,27 +2541,30 @@ async function buildPanajiArchitecture(
         pts.pop();
       }
       if (signedAreaXZ(pts) > 0) pts.reverse();
-      cx = 0;
-      cz = 0;
+      let cx = 0;
+      let cz = 0;
       for (const p of pts) {
         cx += p.x;
         cz += p.z;
       }
       cx /= Math.max(1, pts.length);
       cz /= Math.max(1, pts.length);
+      let radius = 0;
+      for (const p of pts) {
+        const d = Math.hypot(p.x - cx, p.z - cz);
+        if (d > radius) radius = d;
+      }
       const dist = Math.hypot(cx - coreLocal.x, cz - coreLocal.z);
-      return { b, pts, cx, cz, dist, idx };
+      const area = Math.abs(signedAreaXZ(pts));
+      return { b, pts, cx, cz, radius, area, dist, idx };
     })
     .filter((item) => {
       if (item.pts.length < 3) return false;
-      const area = Math.abs(signedAreaXZ(item.pts));
-      if (area < 16 || area > 6500) return false;
+      if (item.area < 16 || item.area > 6500) return false;
       if (clearLocal.some((cz) => Math.hypot(item.cx - cz.x, item.cz - cz.z) < cz.r)) {
         return false;
       }
-      // Ensure footprint center doesn't sit directly on a hero roadway
       if (isNearRoad(item.cx, item.cz, roadSegs, 1.5)) return false;
-      // Avoid clipping if a road centerline cuts right through a building
       for (const s of roadSegs) {
         const mx = (s.ax + s.bx) * 0.5;
         const mz = (s.az + s.bz) * 0.5;
@@ -1954,20 +2574,76 @@ async function buildPanajiArchitecture(
       return true;
     })
     .sort((a, b) => a.dist - b.dist)
-    .slice(0, 440);
+    .slice(0, 560);
 
+  // Materials (procedural wood/awning/solar/AC + real CC0 terracotta/concrete/laterite PBR)
   const terracottaFallback = makeTerracottaFallbackTex();
   const concreteFallback = makeConcreteFallbackTex();
-  texs.push(terracottaFallback, concreteFallback);
+  const lateriteFallback = makeLateriteFallbackTex();
+  const woodTexSet = makeWoodTextures();
+  const awningTex = makeStripedAwningTex();
+  const solarTex = makeSolarPanelTex();
+  const acTex = makeAcUnitTex();
+  texs.push(
+    terracottaFallback,
+    concreteFallback,
+    lateriteFallback,
+    woodTexSet.map,
+    woodTexSet.normalMap,
+    woodTexSet.roughnessMap,
+    awningTex,
+    solarTex,
+    acTex,
+  );
 
   const tileRoofMat = new THREE.MeshStandardMaterial({
     map: terracottaFallback,
-    color: 0xd99070,
+    color: 0xcc7652,
     roughness: 0.84,
     metalness: 0.04,
     side: THREE.DoubleSide,
   });
   loadPbrSet(loader, 'terracotta', tileRoofMat, texs, 1, 1, 0.9);
+
+  const ridgeTileMat = new THREE.MeshStandardMaterial({
+    map: terracottaFallback,
+    color: 0x8d3a23,
+    roughness: 0.88,
+    metalness: 0.03,
+  });
+
+  const timberTrimMat = new THREE.MeshStandardMaterial({
+    map: woodTexSet.map,
+    normalMap: woodTexSet.normalMap,
+    normalScale: new THREE.Vector2(0.7, 0.7),
+    roughnessMap: woodTexSet.roughnessMap,
+    color: 0x4b311f, // crisp dark Goan teak fascia & soffits
+    roughness: 0.82,
+    metalness: 0.04,
+    side: THREE.DoubleSide,
+  });
+
+  const whiteTrimMat = new THREE.MeshStandardMaterial({
+    color: 0xf4f0e7,
+    roughness: 0.78,
+    metalness: 0.02,
+  });
+
+  const lateriteMat = new THREE.MeshStandardMaterial({
+    map: lateriteFallback,
+    color: 0xb5583d,
+    roughness: 0.92,
+    metalness: 0.03,
+  });
+  loadPbrSet(loader, 'laterite', lateriteMat, texs, 1, 1, 0.9);
+
+  const awningMat = new THREE.MeshStandardMaterial({
+    map: awningTex,
+    vertexColors: true,
+    roughness: 0.74,
+    metalness: 0.02,
+    side: THREE.DoubleSide,
+  });
 
   const flatRoofMat = new THREE.MeshStandardMaterial({
     map: concreteFallback,
@@ -1978,15 +2654,124 @@ async function buildPanajiArchitecture(
   });
   loadPbrSet(loader, 'concrete', flatRoofMat, texs, 1, 1, 0.65);
 
-  mats.push(tileRoofMat, flatRoofMat);
+  const sintexMat = new THREE.MeshStandardMaterial({
+    color: 0x16191e,
+    roughness: 0.36,
+    metalness: 0.1,
+  });
 
+  const solarPanelMat = new THREE.MeshStandardMaterial({
+    map: solarTex,
+    roughness: 0.18,
+    metalness: 0.55,
+    side: THREE.DoubleSide,
+  });
+
+  const steelMat = new THREE.MeshStandardMaterial({
+    color: 0xb6bec6,
+    roughness: 0.34,
+    metalness: 0.76,
+  });
+
+  const acMat = new THREE.MeshStandardMaterial({
+    map: acTex,
+    roughness: 0.5,
+    metalness: 0.18,
+  });
+
+  const bushLeafMat = new THREE.MeshStandardMaterial({
+    color: 0x265c32,
+    roughness: 0.9,
+    metalness: 0.0,
+  });
+
+  const bushBloomMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.72,
+    metalness: 0.0,
+  });
+
+  const treeTrunkMat = new THREE.MeshStandardMaterial({
+    color: 0x4b3b2c,
+    roughness: 0.94,
+    metalness: 0.0,
+  });
+
+  const treeCanopyMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.86,
+    metalness: 0.0,
+  });
+
+  mats.push(
+    tileRoofMat,
+    ridgeTileMat,
+    timberTrimMat,
+    whiteTrimMat,
+    lateriteMat,
+    awningMat,
+    flatRoofMat,
+    sintexMat,
+    solarPanelMat,
+    steelMat,
+    acMat,
+    bushLeafMat,
+    bushBloomMat,
+    treeTrunkMat,
+    treeCanopyMat,
+  );
+
+  // Merged batch buckets
   const heritageWalls: THREE.BufferGeometry[] = [];
   const modernWalls: THREE.BufferGeometry[] = [];
   const tileRoofs: THREE.BufferGeometry[] = [];
+  const ridgeCaps: THREE.BufferGeometry[] = [];
+  const timberTrims: THREE.BufferGeometry[] = [];
+  const whiteTrims: THREE.BufferGeometry[] = [];
+  const lateriteGeos: THREE.BufferGeometry[] = [];
+  const awningGeos: THREE.BufferGeometry[] = [];
   const flatRoofs: THREE.BufferGeometry[] = [];
 
+  // Instanced detail arrays
+  const sintexMats: THREE.Matrix4[] = [];
+  const solarMats: THREE.Matrix4[] = [];
+  const acMats: THREE.Matrix4[] = [];
+  const bushMats: THREE.Matrix4[] = [];
+  const bushCols: number[] = [];
+  const treeMats: THREE.Matrix4[] = [];
+  const treeCols: number[] = [];
+
+  const tmpMat = new THREE.Matrix4();
+  const tmpQuat = new THREE.Quaternion();
+  const tmpPos = new THREE.Vector3();
+  const tmpScale = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
+
+  const commercialRoadRe = /18th June|Mahatma Gandhi|MG Road|Pra.a da Igreja|Rua 31 de Janeiro|Rua de Our.m|Cunha Rivara/i;
+  const commercialNameRe = /bank|market|residency|hotel|tower|cine|bhavan|probyk|media|store|shop|cafe|bakery|pharmacy|clinic|plaza|commercial|office|department|tax|telecom|bsnl/i;
+  const civicExcludeRe = /church|temple|chapel|mandir|archbishop|school|oratory|conception|terminal|jetty/i;
+
+  const approxLatLon = (x: number, z: number, ref: { x: number; z: number; lat: number; lon: number }) => ({
+    lat: ref.lat - (z - ref.z) / 110650,
+    lon: ref.lon + (x - ref.x) / 107271.9,
+  });
+
+  const hitsOtherBuilding = (px: number, pz: number, selfIdx: number, pad = 2.0): boolean => {
+    for (let k = 0; k < scored.length; k++) {
+      const other = scored[k];
+      if (other.idx === selfIdx) continue;
+      if (Math.hypot(px - other.cx, pz - other.cz) < other.radius + pad) return true;
+    }
+    return false;
+  };
+
+  const hitsClearZone = (px: number, pz: number, extraPad = 0): boolean =>
+    clearLocal.some((cz) => Math.hypot(px - cz.x, pz - cz.z) < cz.r + extraPad);
+
+  const TREE_COLORS = [0x2e6a32, 0x387836, 0x26582c, 0x42803a];
+
   for (const item of scored) {
-    const { b, pts, idx } = item;
+    const { b, pts, cx, cz, area, idx } = item;
     let minY = Infinity;
     let maxY = -Infinity;
     for (const p of pts) {
@@ -1995,12 +2780,13 @@ async function buildPanajiArchitecture(
       if (y > maxY) maxY = y;
     }
 
-    const baseBottom = minY - 2.4; // firmly anchored underground on Altinho slopes!
+    const baseBottom = minY - 2.6; // firmly anchored underground on Altinho slopes!
     const rawH = typeof b.h === 'number' && Number.isFinite(b.h) ? b.h : 8.5;
     const isHeritage = b.heritage === true || b.roof === 'tile' || rawH <= 11.5;
     const bldgH = Math.max(5.2, Math.min(isHeritage ? 12.5 : 32, rawH));
     const topY = maxY + bldgH;
     const extrudeDepth = topY - baseBottom;
+    const bName = b.n || '';
 
     const shape = new THREE.Shape();
     shape.moveTo(pts[0].x, -pts[0].z);
@@ -2016,15 +2802,49 @@ async function buildPanajiArchitecture(
     });
     wallGeo.rotateX(-Math.PI / 2);
     wallGeo.translate(0, baseBottom, 0);
-    // Align UVs cleanly to world meters (~7.5m per heritage 2-story tile, ~12.8m modern 4-story tile)
     applyBoxUVs(wallGeo, isHeritage ? 7.6 : 12.8);
 
     const palette = isHeritage ? GOAN_HERITAGE_PALETTE : MODERN_PALETTE;
     const hex = palette[Math.floor(hashSeed(idx * 4.9 + pts[0].x * 0.01) * palette.length)];
     paintVertexColor(wallGeo, hex);
 
+    const nearRoad = findNearestRoadInfo(cx, cz, roadSegs, 36);
+    const isCommercial =
+      !civicExcludeRe.test(bName) &&
+      (commercialNameRe.test(bName) ||
+        (nearRoad !== null && nearRoad.dist < 28 && commercialRoadRe.test(nearRoad.seg.name)));
+
+    // Find best road-facing edge for balcão porches, shop awnings, and gate openings
+    let frontIdx = 0;
+    let bestFrontScore = -Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i];
+      const c = pts[(i + 1) % pts.length];
+      const ex = c.x - a.x;
+      const ez = c.z - a.z;
+      const len = Math.hypot(ex, ez);
+      if (len < 2.2) continue;
+      const nx = -ez / len;
+      const nz = ex / len;
+      let score = len * 0.45;
+      if (nearRoad) {
+        const mx = (a.x + c.x) * 0.5;
+        const mz = (a.z + c.z) * 0.5;
+        const rdx = nearRoad.px - mx;
+        const rdz = nearRoad.pz - mz;
+        const rlen = Math.hypot(rdx, rdz) || 1;
+        const dot = (nx * rdx + nz * rdz) / rlen;
+        score += dot * 8.0 - Math.hypot(rdx, rdz) * 0.1;
+      }
+      if (score > bestFrontScore) {
+        bestFrontScore = score;
+        frontIdx = i;
+      }
+    }
+
     if (isHeritage) {
       heritageWalls.push(wallGeo);
+
       // Compute compact ridge height from polygon bounding span
       let minX = Infinity;
       let maxX = -Infinity;
@@ -2037,35 +2857,478 @@ async function buildPanajiArchitecture(
         if (p.z > maxZ) maxZ = p.z;
       }
       const span = Math.min(maxX - minX, maxZ - minZ);
-      const ridgeH = Math.max(1.5, Math.min(3.8, span * 0.32));
-      const rg = buildPitchedHipRoofGeo(pts, topY - 0.15, ridgeH, 0.52);
+      const ridgeH = Math.max(1.6, Math.min(4.0, span * 0.34));
+      const rg = buildPitchedHipRoofGeo(pts, topY - 0.06, ridgeH, 0.65, ridgeCaps, timberTrims);
       if (rg) tileRoofs.push(rg);
+
+      // Crisp whitewashed corner pilasters on heritage villas & shophouses
+      if (pts.length <= 8) {
+        const pilH = topY - baseBottom;
+        for (let i = 0; i < pts.length; i++) {
+          const prev = pts[(i - 1 + pts.length) % pts.length];
+          const curr = pts[i];
+          const next = pts[(i + 1) % pts.length];
+          const dx = next.x - prev.x;
+          const dz = next.z - prev.z;
+          const pil = new THREE.BoxGeometry(0.28, pilH, 0.28);
+          pil.rotateY(Math.atan2(dx, dz));
+          pil.translate(curr.x, baseBottom + pilH * 0.5, curr.z);
+          whiteTrims.push(pil);
+        }
+      }
+
+      // Authentic Goan *balcão* porch canopy + slender white Tuscan columns + laterite step/sopó benches
+      if (area >= 32 && !isCommercial) {
+        const a = pts[frontIdx];
+        const c = pts[(frontIdx + 1) % pts.length];
+        const edgeLen = Math.hypot(c.x - a.x, c.z - a.z);
+        if (edgeLen >= 4.2) {
+          const tx = (c.x - a.x) / edgeLen;
+          const tz = (c.z - a.z) / edgeLen;
+          const nx = -tz;
+          const nz = tx;
+          const yaw = Math.atan2(tx, tz);
+          const mx = (a.x + c.x) * 0.5;
+          const mz = (a.z + c.z) * 0.5;
+          const pW = Math.min(5.4, Math.max(3.1, edgeLen * 0.54));
+          const pD = 1.65;
+          const testX = mx + nx * (pD * 0.72);
+          const testZ = mz + nz * (pD * 0.72);
+          const testLL = approxLatLon(testX, testZ, pts[0]);
+          if (
+            !isNearRoad(testX, testZ, roadSegs, 1.5) &&
+            !hitsClearZone(testX, testZ, 2) &&
+            !hitsOtherBuilding(testX, testZ, idx, 0.6)
+          ) {
+            const frontGround = Math.max(0.2, getElevationM(testLL.lat, testLL.lon));
+            const floorY = Math.min(maxY + 0.55, frontGround + 0.45);
+            const plinthH = Math.max(0.8, floorY - (minY - 1.8));
+            const plinth = new THREE.BoxGeometry(pD, plinthH, pW);
+            plinth.rotateY(yaw);
+            plinth.translate(mx + nx * (pD * 0.5), floorY - plinthH * 0.5, mz + nz * (pD * 0.5));
+            applyBoxUVs(plinth, 3.0);
+            lateriteGeos.push(plinth);
+
+            // Front step
+            const step = new THREE.BoxGeometry(0.45, 0.24, Math.min(2.2, pW * 0.5));
+            step.rotateY(yaw);
+            step.translate(mx + nx * (pD + 0.2), floorY - 0.3, mz + nz * (pD + 0.2));
+            applyBoxUVs(step, 2.0);
+            lateriteGeos.push(step);
+
+            // Flanking built-in *sopó* corner bench seats
+            for (const side of [-1, 1]) {
+              const bench = new THREE.BoxGeometry(pD - 0.25, 0.42, 0.38);
+              bench.rotateY(yaw);
+              bench.translate(
+                mx + nx * (pD * 0.5) + tx * side * (pW * 0.5 - 0.22),
+                floorY + 0.21,
+                mz + nz * (pD * 0.5) + tz * side * (pW * 0.5 - 0.22),
+              );
+              applyBoxUVs(bench, 2.5);
+              lateriteGeos.push(bench);
+            }
+
+            // Slender white Tuscan porch columns along front edge
+            const colH = 2.45;
+            const colPositions = pW >= 4.8 ? [-0.42, 0, 0.42] : [-0.4, 0.4];
+            for (const frac of colPositions) {
+              const ox = mx + nx * (pD - 0.22) + tx * (pW * frac);
+              const oz = mz + nz * (pD - 0.22) + tz * (pW * frac);
+              const shaft = new THREE.CylinderGeometry(0.10, 0.125, colH, 8);
+              shaft.translate(ox, floorY + colH * 0.5, oz);
+              const base = new THREE.BoxGeometry(0.32, 0.24, 0.32);
+              base.rotateY(yaw);
+              base.translate(ox, floorY + 0.12, oz);
+              const cap = new THREE.BoxGeometry(0.34, 0.16, 0.34);
+              cap.rotateY(yaw);
+              cap.translate(ox, floorY + colH - 0.08, oz);
+              whiteTrims.push(shaft, base, cap);
+            }
+
+            // White horizontal porch architrave beam
+            const beam = new THREE.BoxGeometry(0.24, 0.2, pW + 0.14);
+            beam.rotateY(yaw);
+            beam.translate(mx + nx * (pD - 0.22), floorY + colH + 0.06, mz + nz * (pD - 0.22));
+            whiteTrims.push(beam);
+
+            // Sloped Mangalore clay-tile canopy over the *balcão* porch
+            const canopyBackY = floorY + colH + 0.88;
+            const canopyFrontY = floorY + colH + 0.16;
+            const canopyOut = pD + 0.36;
+            const hw = pW * 0.5 + 0.28;
+            const bL: [number, number, number] = [mx - tx * hw, canopyBackY, mz - tz * hw];
+            const bR: [number, number, number] = [mx + tx * hw, canopyBackY, mz + tz * hw];
+            const fR: [number, number, number] = [mx + nx * canopyOut + tx * hw, canopyFrontY, mz + nz * canopyOut + tz * hw];
+            const fL: [number, number, number] = [mx + nx * canopyOut - tx * hw, canopyFrontY, mz + nz * canopyOut - tz * hw];
+            const canopy = makeQuadGeo(bL, fL, fR, bR, hw / 1.3, canopyOut / 1.8, nx * 0.32, 0.94, nz * 0.32);
+            tileRoofs.push(canopy);
+
+            // Dark timber fascia edge along front lip of porch canopy
+            const pFascia = new THREE.BoxGeometry(0.07, 0.16, pW + 0.58);
+            pFascia.rotateY(yaw);
+            pFascia.translate(mx + nx * canopyOut, canopyFrontY - 0.06, mz + nz * canopyOut);
+            applyBoxUVs(pFascia, 2.0);
+            timberTrims.push(pFascia);
+          }
+        }
+      }
+
+      // Low red laterite compound walls with stone gate piers on larger heritage villas
+      if (area >= 120 && pts.length <= 8 && !isCommercial) {
+        const compPts = expandRingOutward(pts, 2.35);
+        for (let i = 0; i < compPts.length; i++) {
+          const pA = compPts[i];
+          const pB = compPts[(i + 1) % compPts.length];
+          const len = Math.hypot(pB.x - pA.x, pB.z - pA.z);
+          if (len < 1.8) continue;
+          const mx = (pA.x + pB.x) * 0.5;
+          const mz = (pA.z + pB.z) * 0.5;
+          if (
+            isNearRoad(mx, mz, roadSegs, 1.9) ||
+            isNearRoad(pA.x, pA.z, roadSegs, 1.6) ||
+            isNearRoad(pB.x, pB.z, roadSegs, 1.6) ||
+            hitsClearZone(mx, mz, 3) ||
+            hitsOtherBuilding(mx, mz, idx, 1.2)
+          ) {
+            continue;
+          }
+          const llA = approxLatLon(pA.x, pA.z, pts[0]);
+          const llB = approxLatLon(pB.x, pB.z, pts[0]);
+          const gY = Math.min(
+            Math.max(0.2, getElevationM(llA.lat, llA.lon)),
+            Math.max(0.2, getElevationM(llB.lat, llB.lon)),
+          );
+          const wallTop = gY + 1.15;
+          const wallH = wallTop - (gY - 2.0);
+          const yaw = Math.atan2(pB.x - pA.x, pB.z - pA.z);
+          const tx = (pB.x - pA.x) / len;
+          const tz = (pB.z - pA.z) / len;
+
+          if (i === frontIdx && len >= 5.2) {
+            // Leave a clean 2.6m centered gateway flanked by twin stone piers
+            const gateW = 2.6;
+            const sideLen = (len - gateW) * 0.5;
+            for (const sgn of [-1, 1]) {
+              const smx = mx + tx * sgn * (gateW * 0.5 + sideLen * 0.5);
+              const smz = mz + tz * sgn * (gateW * 0.5 + sideLen * 0.5);
+              const seg = new THREE.BoxGeometry(0.36, wallH, sideLen);
+              seg.rotateY(yaw);
+              seg.translate(smx, wallTop - wallH * 0.5, smz);
+              applyBoxUVs(seg, 3.2);
+              lateriteGeos.push(seg);
+
+              const cap = new THREE.BoxGeometry(0.46, 0.12, sideLen + 0.06);
+              cap.rotateY(yaw);
+              cap.translate(smx, wallTop + 0.05, smz);
+              whiteTrims.push(cap);
+
+              // Gate pier with white stepped coping cap
+              const gx = mx + tx * sgn * (gateW * 0.5 + 0.25);
+              const gz = mz + tz * sgn * (gateW * 0.5 + 0.25);
+              const pierH = 1.72 + 2.0;
+              const pier = new THREE.BoxGeometry(0.58, pierH, 0.58);
+              pier.rotateY(yaw);
+              pier.translate(gx, gY + 1.72 - pierH * 0.5, gz);
+              applyBoxUVs(pier, 2.2);
+              lateriteGeos.push(pier);
+
+              const pCap = new THREE.BoxGeometry(0.72, 0.16, 0.72);
+              pCap.rotateY(yaw);
+              pCap.translate(gx, gY + 1.79, gz);
+              const pTop = new THREE.BoxGeometry(0.48, 0.12, 0.48);
+              pTop.rotateY(yaw);
+              pTop.translate(gx, gY + 1.92, gz);
+              whiteTrims.push(pCap, pTop);
+            }
+          } else {
+            const seg = new THREE.BoxGeometry(0.36, wallH, len + 0.16);
+            seg.rotateY(yaw);
+            seg.translate(mx, wallTop - wallH * 0.5, mz);
+            applyBoxUVs(seg, 3.2);
+            lateriteGeos.push(seg);
+
+            const cap = new THREE.BoxGeometry(0.46, 0.12, len + 0.22);
+            cap.rotateY(yaw);
+            cap.translate(mx, wallTop + 0.05, mz);
+            whiteTrims.push(cap);
+          }
+        }
+      }
+
+      // Lush bougainvillea bushes flanking heritage homes & Fontainhas/Church Square corners
+      if (bushMats.length < 280 && hashSeed(idx * 6.7) > 0.32) {
+        const a = pts[frontIdx];
+        const c = pts[(frontIdx + 1) % pts.length];
+        const edgeLen = Math.hypot(c.x - a.x, c.z - a.z);
+        if (edgeLen > 2.5) {
+          const tx = (c.x - a.x) / edgeLen;
+          const tz = (c.z - a.z) / edgeLen;
+          const nx = -tz;
+          const nz = tx;
+          const side = hashSeed(idx * 9.3) > 0.5 ? 1 : -1;
+          const bx = (a.x + c.x) * 0.5 + tx * side * (edgeLen * 0.42) + nx * 1.45;
+          const bz = (a.z + c.z) * 0.5 + tz * side * (edgeLen * 0.42) + nz * 1.45;
+          if (
+            !isNearRoad(bx, bz, roadSegs, 1.3) &&
+            !hitsClearZone(bx, bz, 1) &&
+            !hitsOtherBuilding(bx, bz, idx, 0.5)
+          ) {
+            const bll = approxLatLon(bx, bz, pts[0]);
+            const by = Math.max(0.2, getElevationM(bll.lat, bll.lon));
+            const sc = 0.85 + hashSeed(idx * 11.1) * 0.65;
+            tmpQuat.setFromAxisAngle(up, hashSeed(idx * 2.3) * Math.PI * 2);
+            tmpPos.set(bx, by, bz);
+            tmpScale.set(sc, sc, sc);
+            tmpMat.compose(tmpPos, tmpQuat, tmpScale);
+            bushMats.push(tmpMat.clone());
+            bushCols.push(BOUGAINVILLEA_PALETTE[Math.floor(hashSeed(idx * 14.3) * BOUGAINVILLEA_PALETTE.length)]);
+          }
+        }
+      }
     } else {
       modernWalls.push(wallGeo);
-      const fg = buildFlatRoofGeo(pts, topY, idx);
+      const fg = buildFlatRoofGeo(pts, topY, area, idx);
       if (fg) flatRoofs.push(fg);
+
+      // Instanced black ribbed Sintex overhead water tanks (1–3 per flat roof)
+      const tankCount = area >= 220 ? 3 : area >= 90 ? 2 : 1;
+      for (let t = 0; t < tankCount && sintexMats.length < 260; t++) {
+        const ang = hashSeed(idx * 3.1 + t * 2.7) * Math.PI * 2;
+        const rad = 1.6 + t * 1.55;
+        const tx = cx + Math.cos(ang) * Math.min(rad, item.radius * 0.36);
+        const tz = cz + Math.sin(ang) * Math.min(rad, item.radius * 0.36);
+        tmpQuat.identity();
+        tmpPos.set(tx, topY, tz);
+        const sc = 0.9 + hashSeed(idx * 5.9 + t) * 0.25;
+        tmpScale.set(sc, sc, sc);
+        tmpMat.compose(tmpPos, tmpQuat, tmpScale);
+        sintexMats.push(tmpMat.clone());
+      }
+
+      // Instanced angled blue solar water-heater panels (tilted South toward -Z!)
+      if (area >= 60 && solarMats.length < 180) {
+        const sCount = area >= 240 ? 2 : 1;
+        for (let s = 0; s < sCount && solarMats.length < 180; s++) {
+          const sx = cx + (s === 0 ? -1.8 : 2.1);
+          const sz = cz + (s === 0 ? 1.7 : -1.5);
+          tmpQuat.setFromAxisAngle(up, Math.PI + (hashSeed(idx * 7.1 + s) - 0.5) * 0.16);
+          tmpPos.set(sx, topY, sz);
+          tmpScale.set(1, 1, 1);
+          tmpMat.compose(tmpPos, tmpQuat, tmpScale);
+          solarMats.push(tmpMat.clone());
+        }
+      }
+    }
+
+    // Colorful ground-floor shop awnings along 18th June Rd, MG Road, Church Square & Fontainhas
+    if (isCommercial) {
+      const a = pts[frontIdx];
+      const c = pts[(frontIdx + 1) % pts.length];
+      const edgeLen = Math.hypot(c.x - a.x, c.z - a.z);
+      if (edgeLen >= 3.2) {
+        const tx = (c.x - a.x) / edgeLen;
+        const tz = (c.z - a.z) / edgeLen;
+        const nx = -tz;
+        const nz = tx;
+        const yaw = Math.atan2(tx, tz);
+        const mx = (a.x + c.x) * 0.5;
+        const mz = (a.z + c.z) * 0.5;
+        const awD = 1.55;
+        const awW = Math.min(5.6, Math.max(2.6, edgeLen * 0.72));
+        const ox = mx + nx * (awD * 0.9);
+        const oz = mz + nz * (awD * 0.9);
+        if (!isNearRoad(ox, oz, roadSegs, 0.85)) {
+          const aLL = approxLatLon(mx, mz, pts[0]);
+          const gy = Math.max(0.2, getElevationM(aLL.lat, aLL.lon));
+          const topAy = gy + 3.2;
+          const frontAy = gy + 2.55;
+          const hw = awW * 0.5;
+          const slope = makeQuadGeo(
+            [mx - tx * hw, topAy, mz - tz * hw],
+            [mx + nx * awD - tx * hw, frontAy, mz + nz * awD - tz * hw],
+            [mx + nx * awD + tx * hw, frontAy, mz + nz * awD + tz * hw],
+            [mx + tx * hw, topAy, mz + tz * hw],
+            1,
+            1,
+            nx * 0.36,
+            0.93,
+            nz * 0.36,
+          );
+          const valance = makeQuadGeo(
+            [mx + nx * awD - tx * hw, frontAy - 0.28, mz + nz * awD - tz * hw],
+            [mx + nx * awD + tx * hw, frontAy - 0.28, mz + nz * awD + tz * hw],
+            [mx + nx * awD + tx * hw, frontAy, mz + nz * awD + tz * hw],
+            [mx + nx * awD - tx * hw, frontAy, mz + nz * awD - tz * hw],
+            1,
+            0.22,
+            nx,
+            0,
+            nz,
+          );
+          const awColor = AWNING_PALETTE[Math.floor(hashSeed(idx * 8.3 + mx * 0.02) * AWNING_PALETTE.length)];
+          paintVertexColor(slope, awColor);
+          paintVertexColor(valance, awColor);
+          awningGeos.push(slope, valance);
+
+          // Tiny dark timber/iron side support brackets under awning
+          for (const side of [-1, 1]) {
+            const br = new THREE.BoxGeometry(awD * 0.85, 0.06, 0.06);
+            br.rotateY(yaw);
+            br.translate(
+              mx + nx * (awD * 0.42) + tx * side * (hw - 0.14),
+              frontAy - 0.02,
+              mz + nz * (awD * 0.42) + tz * side * (hw - 0.14),
+            );
+            timberTrims.push(br);
+          }
+        }
+      }
+    }
+
+    // Split-AC condenser boxes mounted cleanly on side walls of modern apartments & commercial blocks
+    if ((!isHeritage || isCommercial) && bldgH >= 6.8 && acMats.length < 800) {
+      const sideEdgeIdx = (frontIdx + 1) % pts.length;
+      const sa = pts[sideEdgeIdx];
+      const sb = pts[(sideEdgeIdx + 1) % pts.length];
+      const sLen = Math.hypot(sb.x - sa.x, sb.z - sa.z);
+      if (sLen >= 4.2) {
+        const tx = (sb.x - sa.x) / sLen;
+        const tz = (sb.z - sa.z) / sLen;
+        const nx = -tz;
+        const nz = tx;
+        const acYaw = Math.atan2(nx, nz);
+        const stories = Math.min(5, Math.floor((bldgH - 2.0) / 3.2));
+        const cols = sLen >= 9 ? 2 : 1;
+        for (let st = 0; st < stories && acMats.length < 800; st++) {
+          for (let cl = 0; cl < cols && acMats.length < 800; cl++) {
+            if (hashSeed(idx * 17 + st * 5 + cl * 11) < 0.35) continue;
+            const frac = cols === 1 ? 0.5 : cl === 0 ? 0.32 : 0.68;
+            const ax = sa.x + (sb.x - sa.x) * frac + nx * 0.24;
+            const az = sa.z + (sb.z - sa.z) * frac + nz * 0.24;
+            const ay = maxY + 2.85 + st * 3.2;
+            tmpQuat.setFromAxisAngle(up, acYaw);
+            tmpPos.set(ax, ay, az);
+            tmpScale.set(1, 1, 1);
+            tmpMat.compose(tmpPos, tmpQuat, tmpScale);
+            acMats.push(tmpMat.clone());
+          }
+        }
+      }
     }
   }
 
-  const mHeritage = mergeGeoList(heritageWalls, true);
-  if (mHeritage) {
-    geos.push(mHeritage);
-    group.add(noCull(new THREE.Mesh(mHeritage, anim.heritageWallMat)));
+  // Lush shade rain-trees (Samanea saman) along Campal, DB Marg, Miramar park edge, Church Square & villa courtyards
+  const treeAnchorZones: Array<{ lat0: number; lat1: number; lon0: number; lon1: number; count: number }> = [
+    // Campal / DB Marg green avenue belt
+    { lat0: 15.4905, lat1: 15.4995, lon0: 73.8168, lon1: 73.8225, count: 42 },
+    // Church Square perimeter / Municipal Garden (Azad Maidan)
+    { lat0: 15.4976, lat1: 15.5008, lon0: 73.8272, lon1: 73.8308, count: 28 },
+    // Fontainhas / Altinho hillside courtyards
+    { lat0: 15.4935, lat1: 15.4995, lon0: 73.8302, lon1: 73.8368, count: 32 },
+  ];
+  let treeSeed = 1;
+  for (const zone of treeAnchorZones) {
+    let placed = 0;
+    for (let attempt = 0; attempt < zone.count * 6 && placed < zone.count && treeMats.length < 110; attempt++) {
+      treeSeed++;
+      const tLat = zone.lat0 + hashSeed(treeSeed * 3.7) * (zone.lat1 - zone.lat0);
+      const tLon = zone.lon0 + hashSeed(treeSeed * 5.9) * (zone.lon1 - zone.lon0);
+      const lp = loc.toLocal(tLon, tLat);
+      if (isNearRoad(lp.x, lp.z, roadSegs, 3.0)) continue;
+      if (hitsClearZone(lp.x, lp.z, 2.5)) continue;
+      if (scored.some((it) => Math.hypot(lp.x - it.cx, lp.z - it.cz) < it.radius + 3.2)) continue;
+      const gy = Math.max(0.25, getElevationM(tLat, tLon));
+      const sc = 0.85 + hashSeed(treeSeed * 8.1) * 0.55;
+      tmpQuat.setFromAxisAngle(up, hashSeed(treeSeed * 2.9) * Math.PI * 2);
+      tmpPos.set(lp.x, gy - 0.35, lp.z);
+      tmpScale.set(sc, sc * (0.9 + hashSeed(treeSeed * 4.3) * 0.25), sc);
+      tmpMat.compose(tmpPos, tmpQuat, tmpScale);
+      treeMats.push(tmpMat.clone());
+      treeCols.push(TREE_COLORS[treeSeed % TREE_COLORS.length]);
+      placed++;
+    }
   }
-  const mModern = mergeGeoList(modernWalls, true);
-  if (mModern) {
-    geos.push(mModern);
-    group.add(noCull(new THREE.Mesh(mModern, anim.modernWallMat)));
+
+  // Emit tightly batched merged meshes (frustumCulled = false on all!)
+  const pushMerged = (list: THREE.BufferGeometry[], mat: THREE.Material, withColor = false) => {
+    const merged = mergeGeoList(list, withColor);
+    if (merged) {
+      geos.push(merged);
+      group.add(noCull(new THREE.Mesh(merged, mat)));
+    }
+  };
+  pushMerged(heritageWalls, anim.heritageWallMat, true);
+  pushMerged(modernWalls, anim.modernWallMat, true);
+  pushMerged(tileRoofs, tileRoofMat);
+  pushMerged(ridgeCaps, ridgeTileMat);
+  pushMerged(timberTrims, timberTrimMat);
+  pushMerged(whiteTrims, whiteTrimMat);
+  pushMerged(lateriteGeos, lateriteMat);
+  pushMerged(awningGeos, awningMat, true);
+  pushMerged(flatRoofs, flatRoofMat);
+
+  // Emit instanced rooftop details & tropical courtyard foliage
+  const pushInst = (
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    matsArr: THREE.Matrix4[],
+    cols?: number[],
+  ) => {
+    if (matsArr.length === 0) {
+      geo.dispose();
+      return;
+    }
+    geos.push(geo);
+    const inst = noCull(new THREE.InstancedMesh(geo, mat, matsArr.length));
+    const col = new THREE.Color();
+    matsArr.forEach((m, i) => {
+      inst.setMatrixAt(i, m);
+      if (cols) inst.setColorAt(i, col.setHex(cols[i]));
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    group.add(inst);
+  };
+
+  // Black ribbed Sintex overhead water tanks
+  pushInst(buildSintexTankGeo(), sintexMat, sintexMats);
+
+  // Angled blue solar water-heater panels + steel A-frame & horizontal cylinder drum
+  if (solarMats.length > 0) {
+    const sPanel = new THREE.BoxGeometry(1.75, 0.08, 1.35);
+    sPanel.rotateX(0.46);
+    sPanel.translate(0, 0.68, 0.2);
+
+    const frameLegL = new THREE.BoxGeometry(0.08, 1.15, 0.08);
+    frameLegL.translate(-0.78, 0.56, -0.45);
+    const frameLegR = new THREE.BoxGeometry(0.08, 1.15, 0.08);
+    frameLegR.translate(0.78, 0.56, -0.45);
+    const frontFootL = new THREE.BoxGeometry(0.08, 0.42, 0.08);
+    frontFootL.translate(-0.78, 0.2, 0.72);
+    const frontFootR = new THREE.BoxGeometry(0.08, 0.42, 0.08);
+    frontFootR.translate(0.78, 0.2, 0.72);
+    const hotDrum = new THREE.CylinderGeometry(0.24, 0.24, 1.82, 10);
+    hotDrum.rotateZ(Math.PI / 2);
+    hotDrum.translate(0, 1.24, -0.46);
+    const sFrame = mergeGeoList([frameLegL, frameLegR, frontFootL, frontFootR, hotDrum])!;
+
+    pushInst(sPanel, solarPanelMat, solarMats);
+    pushInst(sFrame, steelMat, solarMats);
   }
-  const mTile = mergeGeoList(tileRoofs);
-  if (mTile) {
-    geos.push(mTile);
-    group.add(noCull(new THREE.Mesh(mTile, tileRoofMat)));
+
+  // Split-AC condenser boxes mounted along apartment & commercial walls
+  pushInst(new THREE.BoxGeometry(0.76, 0.52, 0.34), acMat, acMats);
+
+  // Lush bougainvillea bushes & shade rain-tree crowns
+  if (bushMats.length > 0) {
+    const bGeos = buildBougainvilleaGeos();
+    pushInst(bGeos.leaf, bushLeafMat, bushMats);
+    pushInst(bGeos.bloom, bushBloomMat, bushMats, bushCols);
   }
-  const mFlat = mergeGeoList(flatRoofs);
-  if (mFlat) {
-    geos.push(mFlat);
-    group.add(noCull(new THREE.Mesh(mFlat, flatRoofMat)));
+  if (treeMats.length > 0) {
+    pushInst(buildRainTreeTrunkGeo(), treeTrunkMat, treeMats);
+    pushInst(buildRainTreeCanopyGeo(), treeCanopyMat, treeMats, treeCols);
   }
 }
 
@@ -2097,24 +3360,26 @@ function buildGoanBeaches(
   group: THREE.Group,
   loc: ReturnType<typeof makeMercatorLocalizer>,
   getElevationM: (lat: number, lon: number) => number,
-  loader: THREE.TextureLoader,
+  _loader: THREE.TextureLoader,
   geos: THREE.BufferGeometry[],
   mats: THREE.Material[],
   texs: THREE.Texture[],
   anim: Pick<AnimatedRefs, 'shackFairyMat'>,
 ): void {
-  const woodFallback = makeWoodFallbackTex();
+  const woodTex = makeWoodTextures();
   const thatchTex = makeThatchTex();
   const umbTex = makeUmbrellaStripeTex();
-  texs.push(woodFallback, thatchTex, umbTex);
+  texs.push(woodTex.map, woodTex.normalMap, woodTex.roughnessMap, thatchTex, umbTex);
 
   const woodMat = new THREE.MeshStandardMaterial({
-    map: woodFallback,
+    map: woodTex.map,
+    normalMap: woodTex.normalMap,
+    normalScale: new THREE.Vector2(0.8, 0.8),
+    roughnessMap: woodTex.roughnessMap,
     color: 0xcab090,
     roughness: 0.86,
     metalness: 0.04,
   });
-  loadPbrSet(loader, 'wood', woodMat, texs, 1, 1, 0.8);
 
   const thatchMat = new THREE.MeshStandardMaterial({
     map: thatchTex,

@@ -24,6 +24,7 @@ import { loadGoaMonuments3D, type GoaMonumentsController } from './goaMonuments3
 import { loadGoaWaterAtmosphere3D, type WaterAtmosphereController } from './goaWaterAtmosphere3D';
 import { loadGoaTraffic3D, type GoaTrafficController } from './goaTraffic3D';
 import { loadGoaDistricts3D, type GoaDistrictsController } from './goaDistricts3D';
+import { loadGoaTowns3D, type GoaTownsController } from './goaTowns3D';
 import { createGoanFacadePattern, getGoanFacadeImageId } from './goaBuildingTextures';
 import { CoastalAudio } from './audio';
 import { getFeaturedLandmarks, matchPlace, ROUTE_CHALLENGES } from './challenges';
@@ -430,6 +431,7 @@ export class GoaRealEngine {
   private waterAtmosphere3D: WaterAtmosphereController | null = null;
   private traffic3D: GoaTrafficController | null = null;
   private districts3D: GoaDistrictsController | null = null;
+  private towns3D: GoaTownsController | null = null;
   private vehicleFx: VehicleFxSystem | null = null;
   private loadedFacadeTods = new Set<TimeOfDay>();
   private anchorOrigin = MercatorCoordinate.fromLngLat([73.83645, 15.502], 0);
@@ -671,6 +673,7 @@ export class GoaRealEngine {
           this.landmarks3D = ctrl;
           mountIntoLandmarks(this.waterAtmosphere3D?.group);
           mountIntoLandmarks(this.districts3D?.group);
+          mountIntoLandmarks(this.towns3D?.group);
           mountIntoLandmarks(this.monuments3D?.group);
           mountIntoLandmarks(this.traffic3D?.group);
           if (!this.vehicleFx) {
@@ -704,6 +707,19 @@ export class GoaRealEngine {
               this.map?.triggerRepaint();
             })
             .catch((err) => console.warn('3D districts load error:', err));
+
+          // Load all 10 Goa towns (8 distinct real-life architectural archetypes) with bridge-deck avoidance
+          loadGoaTowns3D(elevFn, ctrl.sampleBridgeDeckHeight)
+            .then((twCtrl) => {
+              if (this.disposed) {
+                twCtrl.dispose();
+                return;
+              }
+              this.towns3D = twCtrl;
+              mountIntoLandmarks(twCtrl.group);
+              this.map?.triggerRepaint();
+            })
+            .catch((err) => console.warn('3D towns load error:', err));
         })
         .catch((err) => console.warn('3D landmarks load error:', err));
 
@@ -1105,7 +1121,7 @@ export class GoaRealEngine {
 
   private ensureFacadePatternsForTod(map: MapLibreMap, tod: TimeOfDay): void {
     if (!this.loadedFacadeTods.has(tod)) {
-      for (const v of [0, 1, 2] as const) {
+      for (const v of [0, 1, 2, 3, 4, 5] as const) {
         const id = getGoanFacadeImageId(tod, v);
         if (!map.hasImage(id)) {
           const img = createGoanFacadePattern(tod, v);
@@ -1116,14 +1132,32 @@ export class GoaRealEngine {
     }
     if (map.getLayer('buildings-3d')) {
       try {
+        const hExpr = ['abs', ['round', ['coalesce', ['to-number', ['get', 'render_height'], 6], 6]]];
         const expr = [
-          'match',
-          ['%', ['abs', ['round', ['coalesce', ['to-number', ['get', 'render_height'], 6], 6]]], 3],
-          0,
-          getGoanFacadeImageId(tod, 0),
-          1,
-          getGoanFacadeImageId(tod, 1),
-          getGoanFacadeImageId(tod, 2),
+          'case',
+          ['>=', hExpr, 20],
+          [
+            'match',
+            ['%', hExpr, 2],
+            0,
+            getGoanFacadeImageId(tod, 4),
+            getGoanFacadeImageId(tod, 1),
+          ],
+          [
+            'match',
+            ['%', hExpr, 6],
+            0,
+            getGoanFacadeImageId(tod, 0),
+            1,
+            getGoanFacadeImageId(tod, 1),
+            2,
+            getGoanFacadeImageId(tod, 2),
+            3,
+            getGoanFacadeImageId(tod, 3),
+            4,
+            getGoanFacadeImageId(tod, 5),
+            getGoanFacadeImageId(tod, 4),
+          ],
         ];
         map.setPaintProperty('buildings-3d', 'fill-extrusion-pattern', expr as never);
       } catch {
@@ -1674,6 +1708,7 @@ export class GoaRealEngine {
     const localPlayer = this.latLonToAnchorLocal(playerLl.lat, playerLl.lon);
     this.waterAtmosphere3D?.update(this.elapsed, this.timeOfDay, localPlayer.x, localPlayer.z);
     this.districts3D?.update(this.elapsed, this.timeOfDay, localPlayer.x, localPlayer.z);
+    this.towns3D?.update(this.elapsed, this.timeOfDay, false);
     this.traffic3D?.update(this.elapsed, this.timeOfDay, this.pos.x, this.pos.z);
     this.vehicleFx?.update(dt);
 
@@ -2234,6 +2269,8 @@ export class GoaRealEngine {
     this.vehicleFx = null;
     this.traffic3D?.dispose();
     this.traffic3D = null;
+    this.towns3D?.dispose();
+    this.towns3D = null;
     this.districts3D?.dispose();
     this.districts3D = null;
     this.waterAtmosphere3D?.dispose();

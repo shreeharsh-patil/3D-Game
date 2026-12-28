@@ -17,6 +17,7 @@ import { loadGoaLandmarks3D, type GoaLandmarksController } from './goaLandmarks3
 import { loadGoaMonuments3D, type GoaMonumentsController } from './goaMonuments3D';
 import { loadGoaWaterAtmosphere3D, type WaterAtmosphereController } from './goaWaterAtmosphere3D';
 import { loadGoaDistricts3D, type GoaDistrictsController } from './goaDistricts3D';
+import { loadGoaTowns3D, type GoaTownsController } from './goaTowns3D';
 import { createGoanFacadePattern, getGoanFacadeImageId } from './goaBuildingTextures';
 import { loadGoaTransitSim, type GoaTransitSim } from './goaTransitSim';
 import { buildTransitModel, type TransitModelHandle } from './goaTransitModels3D';
@@ -239,15 +240,40 @@ const SKY_PRESETS: Record<TimeOfDay, SkyPreset> = {
   },
 };
 
+const BUILDING_HEIGHT_EXPR = ['coalesce', ['to-number', ['get', 'render_height'], 6], 6];
+const BUILDING_VARIANT_HASH_EXPR = ['%', ['abs', ['round', ['*', BUILDING_HEIGHT_EXPR, 7]]], 6];
+
 const SATELLITE_BUILDING_COLORS = [
-  'interpolate',
-  ['linear'],
-  ['coalesce', ['get', 'render_height'], 6],
-  0, '#c87752',
-  5, '#dfc092',
-  10, '#d8b489',
-  18, '#e8dfd1',
-  30, '#c2ccd6',
+  'match',
+  BUILDING_VARIANT_HASH_EXPR,
+  0, '#d4983c', // Fontainhas Ochre / Mustard
+  1, '#cf765c', // Terracotta Coral / Warm Ivory
+  2, '#4a6e98', // Indigo Blue / Seafoam
+  3, '#d6af7d', // Bazaar Shophouse sand
+  4, '#8fa6b5', // Modern Glass & Concrete
+  '#9ab5a3',    // Coastal Sage-Mint / Sand Villa
+];
+
+const VECTOR_BUILDING_COLORS_LIGHT = [
+  'match',
+  BUILDING_VARIANT_HASH_EXPR,
+  0, '#d8be98', // warm ochre-ivory
+  1, '#d6aba0', // muted terracotta-coral roof tint
+  2, '#bcc7d1', // pale coastal indigo-slate
+  3, '#d9cbb6', // warm bazaar sandstone
+  4, '#c4ccd1', // architectural concrete-glass
+  '#c8d1c2',    // soft sage-sand
+];
+
+const VECTOR_BUILDING_COLORS_DARK = [
+  'match',
+  BUILDING_VARIANT_HASH_EXPR,
+  0, '#5d4e3d', // warm ochre-umber
+  1, '#68463c', // muted terracotta-clay roof tint
+  2, '#3d4c5e', // coastal indigo-slate
+  3, '#534942', // warm bazaar taupe
+  4, '#3f4954', // architectural steel-slate
+  '#3e4f49',    // coastal sage-slate
 ];
 
 const MODE_BADGE_PRIORITY: Record<TransitMode, number> = {
@@ -482,7 +508,7 @@ function buildGoaLiveStyle(): StyleSpecification {
         source: 'openmaptiles',
         'source-layer': 'building',
         minzoom: 13.5,
-        maxzoom: 17.6,
+        maxzoom: 17.4,
         layout: { visibility: 'visible' },
         filter: ['!', ['has', 'hide_3d']],
         paint: {
@@ -490,7 +516,15 @@ function buildGoaLiveStyle(): StyleSpecification {
           'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6],
           'fill-extrusion-color': SATELLITE_BUILDING_COLORS as never,
           'fill-extrusion-vertical-gradient': true,
-          'fill-extrusion-opacity': 0.58,
+          'fill-extrusion-opacity': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            13.5, 0.28,
+            14.3, 0.72,
+            16.7, 0.56,
+            17.4, 0.0,
+          ],
         },
       },
       {
@@ -499,15 +533,23 @@ function buildGoaLiveStyle(): StyleSpecification {
         source: 'openmaptiles',
         'source-layer': 'building',
         minzoom: 12.2,
-        maxzoom: 18,
+        maxzoom: 18.6,
         layout: { visibility: 'none' },
         filter: ['!', ['has', 'hide_3d']],
         paint: {
           'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
           'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6],
-          'fill-extrusion-color': '#2b2e35',
+          'fill-extrusion-color': VECTOR_BUILDING_COLORS_DARK as never,
           'fill-extrusion-vertical-gradient': true,
-          'fill-extrusion-opacity': 0.92,
+          'fill-extrusion-opacity': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            12.2, 0.74,
+            13.4, 0.9,
+            16.8, 0.84,
+            18.4, 0.45,
+          ],
         },
       },
       {
@@ -588,11 +630,12 @@ export class GoaLiveEngine {
   private hdriLoading = new Set<'day' | 'sunset'>();
   private threeCamera = new THREE.Camera();
 
-  // Existing photoreal Goa 3D world assets (shown in Realistic mode)
+  // Existing photoreal Goa 3D world assets (towns3D + districts3D also render in Vector mode)
   private landmarks3D: GoaLandmarksController | null = null;
   private monuments3D: GoaMonumentsController | null = null;
   private waterAtmosphere3D: WaterAtmosphereController | null = null;
   private districts3D: GoaDistrictsController | null = null;
+  private towns3D: GoaTownsController | null = null;
   private loadedFacadeTods = new Set<TimeOfDay>();
   private treeVisibilityGroups: THREE.Object3D[] = [];
   private treeObjectsScanned = false;
@@ -918,6 +961,7 @@ export class GoaLiveEngine {
               this.landmarks3D = ctrl;
               mountIntoLandmarks(this.waterAtmosphere3D?.group);
               mountIntoLandmarks(this.districts3D?.group);
+              mountIntoLandmarks(this.towns3D?.group);
               mountIntoLandmarks(this.monuments3D?.group);
               this.applyWorldVisibility();
               this.applyEnvironmentForTod();
@@ -936,6 +980,21 @@ export class GoaLiveEngine {
                   this.map?.triggerRepaint();
                 })
                 .catch((err) => console.warn('3D districts load error:', err));
+
+              loadGoaTowns3D(elevFn, ctrl.sampleBridgeDeckHeight)
+                .then((tCtrl) => {
+                  if (this.disposed) {
+                    tCtrl.dispose();
+                    return;
+                  }
+                  this.towns3D = tCtrl;
+                  this.treeObjectsScanned = false;
+                  mountIntoLandmarks(tCtrl.group);
+                  tCtrl.update(this.elapsedSec, this.effectiveTod, !this.prefs.realistic);
+                  this.applyWorldVisibility();
+                  this.map?.triggerRepaint();
+                })
+                .catch((err) => console.warn('3D towns load error:', err));
             })
             .catch((err) => console.warn('3D landmarks load error:', err));
 
@@ -1243,7 +1302,7 @@ export class GoaLiveEngine {
         this.lastMainMatrix.copy(this.projMatrix);
         this.hasMainMatrix = true;
 
-        if (!this.prefs.realistic || !this.threeRenderer || !this.landmarks3D) return;
+        if ((!this.prefs.realistic && !this.prefs.is3D) || !this.threeRenderer || !this.landmarks3D) return;
         const lm = this.landmarks3D;
         const merc = MercatorCoordinate.fromLngLat([lm.lng, lm.lat], lm.altM);
         const meterScale = merc.meterInMercatorCoordinateUnits();
@@ -1296,7 +1355,7 @@ export class GoaLiveEngine {
 
   private ensureFacadePatternsForTod(map: MapLibreMap, tod: TimeOfDay): void {
     if (!this.loadedFacadeTods.has(tod)) {
-      for (const v of [0, 1, 2] as const) {
+      for (const v of [0, 1, 2, 3, 4, 5] as const) {
         const id = getGoanFacadeImageId(tod, v);
         if (!map.hasImage(id)) {
           const img = createGoanFacadePattern(tod, v);
@@ -1308,13 +1367,32 @@ export class GoaLiveEngine {
     if (map.getLayer('buildings-3d-realistic')) {
       try {
         const expr = [
-          'match',
-          ['%', ['abs', ['round', ['coalesce', ['to-number', ['get', 'render_height'], 6], 6]]], 3],
-          0,
-          getGoanFacadeImageId(tod, 0),
-          1,
-          getGoanFacadeImageId(tod, 1),
-          getGoanFacadeImageId(tod, 2),
+          'case',
+          ['>=', BUILDING_HEIGHT_EXPR, 20],
+          [
+            'match',
+            ['%', ['abs', ['round', BUILDING_HEIGHT_EXPR]], 3],
+            0,
+            getGoanFacadeImageId(tod, 4), // Modern Glass & Concrete Commercial
+            1,
+            getGoanFacadeImageId(tod, 4),
+            getGoanFacadeImageId(tod, 1), // Warm Ivory / Terracotta Coral Apartment
+          ],
+          [
+            'match',
+            BUILDING_VARIANT_HASH_EXPR,
+            0,
+            getGoanFacadeImageId(tod, 0), // Fontainhas Ochre / Mustard heritage villa
+            1,
+            getGoanFacadeImageId(tod, 1), // Warm Ivory / Terracotta Coral coastal apartment
+            2,
+            getGoanFacadeImageId(tod, 2), // Indigo Blue / Seafoam Cream Portuguese villa
+            3,
+            getGoanFacadeImageId(tod, 3), // Goan Bazaar Shophouse
+            4,
+            getGoanFacadeImageId(tod, 4), // Modern Glass & Concrete Commercial
+            getGoanFacadeImageId(tod, 5), // Coastal Sage-Mint / Sand Villa
+          ],
         ];
         map.setPaintProperty('buildings-3d-realistic', 'fill-extrusion-pattern', expr as never);
       } catch {
@@ -1325,7 +1403,7 @@ export class GoaLiveEngine {
 
   private scanTreeGroupsIfNeeded(): void {
     if (this.treeObjectsScanned) return;
-    if (!this.monuments3D && !this.districts3D) return;
+    if (!this.monuments3D && !this.districts3D && !this.towns3D) return;
     const found: THREE.Object3D[] = [];
     const scan = (root: THREE.Object3D | undefined) => {
       if (!root) return;
@@ -1339,20 +1417,40 @@ export class GoaLiveEngine {
     };
     scan(this.monuments3D?.group);
     scan(this.districts3D?.group);
+    scan(this.towns3D?.group);
     this.treeVisibilityGroups = found;
     this.treeObjectsScanned = true;
   }
 
   private applyWorldVisibility(): void {
     const showReal = this.prefs.realistic;
+    const show3D = this.prefs.is3D;
     if (this.landmarks3D) {
-      this.landmarks3D.scene.visible = showReal;
+      this.landmarks3D.scene.visible = showReal || show3D;
+      const mountedGroups = new Set<THREE.Object3D | undefined>([
+        this.waterAtmosphere3D?.group,
+        this.districts3D?.group,
+        this.monuments3D?.group,
+        this.towns3D?.group,
+      ]);
+      for (const child of this.landmarks3D.scene.children) {
+        if ((child as THREE.Light).isLight) continue;
+        if (!mountedGroups.has(child)) {
+          // Photoreal bridges, waterfalls & boats from goaLandmarks3D rootGroup
+          child.visible = showReal;
+        }
+      }
     }
     if (this.waterAtmosphere3D) {
       this.waterAtmosphere3D.group.visible = showReal;
     }
     if (this.districts3D) {
-      this.districts3D.group.visible = showReal;
+      // Keep Panaji / Fontainhas heritage houses visible in both Realistic and Vector 3D modes
+      this.districts3D.group.visible = showReal || show3D;
+    }
+    if (this.towns3D) {
+      // Keep all 10 Goa towns visible in both Realistic and Vector 3D modes
+      this.towns3D.group.visible = showReal || show3D;
     }
     if (this.monuments3D) {
       this.monuments3D.group.visible = showReal && this.prefs.landmarks;
@@ -1434,7 +1532,7 @@ export class GoaLiveEngine {
         map.setPaintProperty(
           'buildings-3d-vector',
           'fill-extrusion-color',
-          isLight ? '#dcd5c9' : '#292d35',
+          (isLight ? VECTOR_BUILDING_COLORS_LIGHT : VECTOR_BUILDING_COLORS_DARK) as never,
         );
       }
       if (map.getLayer('background')) {
@@ -1555,12 +1653,42 @@ export class GoaLiveEngine {
     this.transitHemiLight.groundColor.setHex(realistic ? p.hemiGround : isLight ? 0xd2ccc2 : 0x262930);
     this.transitHemiLight.intensity = realistic ? p.hemiIntensity : isLight ? 1.15 : 0.88;
 
+    // Balance shared landmarks3D scene lights cleanly for OVNL matte Vector vs Realistic modes
+    if (this.landmarks3D) {
+      let dirIdx = 0;
+      for (const child of this.landmarks3D.scene.children) {
+        if ((child as THREE.HemisphereLight).isHemisphereLight) {
+          const hl = child as THREE.HemisphereLight;
+          if (realistic) {
+            hl.color.setHex(p.hemiSky);
+            hl.groundColor.setHex(p.hemiGround);
+            hl.intensity = tod === 'night' ? 0.72 : 1.35;
+          } else {
+            hl.color.setHex(isLight ? 0xffffff : 0xaabed6);
+            hl.groundColor.setHex(isLight ? 0xd8d1c6 : 0x242830);
+            hl.intensity = isLight ? 1.3 : tod === 'night' ? 0.62 : 0.95;
+          }
+        } else if ((child as THREE.DirectionalLight).isDirectionalLight) {
+          const dl = child as THREE.DirectionalLight;
+          if (dirIdx === 0) {
+            dl.color.setHex(realistic ? p.sunColor : isLight ? 0xfff9f0 : 0xd9e4f2);
+            dl.intensity = (realistic ? p.sunIntensity : isLight ? 1.85 : tod === 'night' ? 0.75 : 1.25) * rainDim;
+          } else {
+            dl.color.setHex(realistic ? 0xcbe4ff : isLight ? 0xebe6de : 0x6f84a0);
+            dl.intensity = realistic ? (tod === 'night' ? 0.45 : 1.0) : isLight ? 0.75 : 0.52;
+          }
+          dirIdx++;
+        }
+      }
+    }
+
     const headOp = tod === 'night' || tod === 'sunset' || this.prefs.rain ? 0.96 : 0.6;
     this.roadHeadMat.opacity = headOp;
     this.roadTailMat.opacity = tod === 'noon' && !this.prefs.rain ? 0.65 : 0.95;
 
     this.applyWorldVisibility();
     this.applyEnvironmentForTod();
+    this.towns3D?.update(this.elapsedSec, this.effectiveTod, !realistic);
     this.roadColorsDirty = true;
     this.forceBadgeEmit = true;
     map.triggerRepaint();
@@ -2128,26 +2256,29 @@ export class GoaLiveEngine {
       this.updateFollowCamera(dt);
     }
 
-    // Animate existing photoreal Goa 3D world layers while in Realistic mode
-    if (this.prefs.realistic) {
+    // Animate photoreal Goa 3D world layers + keep towns3D & districts3D updated in both Realistic & Vector 3D modes
+    if (this.prefs.realistic || this.prefs.is3D) {
       const center = this.map?.getCenter();
       const playerLocal = center
         ? this.loc.toLocal(center.lng, center.lat)
         : { x: 0, z: 0 };
-      this.landmarks3D?.update(this.elapsedSec, this.effectiveTod);
-      this.monuments3D?.update(this.elapsedSec, this.effectiveTod);
-      this.waterAtmosphere3D?.update(
-        this.elapsedSec,
-        this.effectiveTod,
-        playerLocal.x,
-        playerLocal.z,
-      );
+      if (this.prefs.realistic) {
+        this.landmarks3D?.update(this.elapsedSec, this.effectiveTod);
+        this.monuments3D?.update(this.elapsedSec, this.effectiveTod);
+        this.waterAtmosphere3D?.update(
+          this.elapsedSec,
+          this.effectiveTod,
+          playerLocal.x,
+          playerLocal.z,
+        );
+      }
       this.districts3D?.update(
         this.elapsedSec,
         this.effectiveTod,
         playerLocal.x,
         playerLocal.z,
       );
+      this.towns3D?.update(this.elapsedSec, this.effectiveTod, !this.prefs.realistic);
     }
 
     this.map?.triggerRepaint();
@@ -2391,6 +2522,7 @@ export class GoaLiveEngine {
     this.selectedRing.geometry.dispose();
     this.selectedRingMat.dispose();
 
+    this.towns3D?.dispose();
     this.districts3D?.dispose();
     this.waterAtmosphere3D?.dispose();
     this.monuments3D?.dispose();
