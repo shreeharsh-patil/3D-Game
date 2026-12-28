@@ -44,11 +44,13 @@ import {
   Layers,
   Rotate3d,
   Megaphone,
+  Radio,
 } from 'lucide-react';
 import { GoaRealEngine } from './game/GoaRealEngine';
 import { Minimap } from './components/Minimap';
 import { GoogleMapsTerrainTab } from './components/GoogleMapsTerrainTab';
 import { RoutesDrawer } from './components/RoutesDrawer';
+import { GoaLiveView } from './components/GoaLiveView';
 import {
   auth,
   db,
@@ -166,7 +168,8 @@ export function App() {
   const engineRef = useRef<GoaRealEngine | null>(null);
 
   const [hud, setHud] = useState<GameHudState>(INITIAL_HUD);
-  const [activeTab, setActiveTab] = useState<ActiveTab>('drive');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('live');
+  const [driveMounted, setDriveMounted] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const [user, setUser] = useState<User | null>(null);
@@ -314,9 +317,15 @@ export function App() {
     };
   }, []);
 
-  // Mount real-world MapLibre + Three.js Goa 3D engine once
   useEffect(() => {
-    if (!stageRef.current) return;
+    if (activeTab === 'drive' && !driveMounted) {
+      setDriveMounted(true);
+    }
+  }, [activeTab, driveMounted]);
+
+  // Mount real-world MapLibre + Three.js Goa 3D driving engine lazily when 3D Drive is first opened
+  useEffect(() => {
+    if (!driveMounted || !stageRef.current || engineRef.current) return;
     const engine = new GoaRealEngine(stageRef.current, {
       onHud: (next) => setHud(next),
       onChallengeFinish: (status, vehicle) => {
@@ -329,7 +338,7 @@ export function App() {
       engine.dispose();
       engineRef.current = null;
     };
-  }, []);
+  }, [driveMounted]);
 
   // Sync player exploration progress using serverTimestamp() AFTER initial hydration completes
   useEffect(() => {
@@ -503,8 +512,13 @@ export function App() {
         className={`canvas-stage ${activeTab !== 'drive' ? 'hidden-stage' : ''}`}
       />
 
+      {activeTab === 'live' && (
+        <GoaLiveView active={activeTab === 'live'} onSwitchTab={setActiveTab} />
+      )}
+
       {activeTab === 'terrain' && <GoogleMapsTerrainTab />}
 
+      {activeTab !== 'live' && (
       <header className="topbar">
         <div className="topbar-group">
           <div className="brand-chip glass-panel">
@@ -512,6 +526,15 @@ export function App() {
             <span>GOA 3D</span>
           </div>
           <div className="tab-switcher glass-panel" role="tablist">
+            <button
+              id="tab-live"
+              role="tab"
+              aria-selected={false}
+              className="pill-btn"
+              onClick={() => setActiveTab('live')}
+            >
+              <Radio size={14} /> Live 3D
+            </button>
             <button
               id="tab-drive"
               role="tab"
@@ -595,6 +618,7 @@ export function App() {
           )}
         </div>
       </header>
+      )}
 
       {activeTab === 'drive' && !hud.started && (
         <div className="hero-overlay">

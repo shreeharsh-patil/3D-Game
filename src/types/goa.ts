@@ -52,7 +52,7 @@ export type VehicleId = 'roadster' | 'scooter' | 'suv';
 export type TimeOfDay = 'sunset' | 'noon' | 'dawn' | 'night';
 export type CameraMode = 'chase' | 'hood' | 'aerial';
 export type MapStyleMode = 'satellite' | 'terrain' | 'streets';
-export type ActiveTab = 'drive' | 'terrain';
+export type ActiveTab = 'live' | 'drive' | 'terrain';
 
 export interface RouteChallenge {
   id: string;

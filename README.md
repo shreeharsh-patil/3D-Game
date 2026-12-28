@@ -1,6 +1,9 @@
-# Goa 3D — Real Satellite & Terrain Driving Explorer
+# GOA LIVE 3D — Live Public Transport, Real Satellite & Driving Explorer
 
-Drive and fly across **exact, real-world Goa** from Tiracol to Palolem and Dudhsagar using real sub-meter satellite imagery, real 3D elevation terrain, real extruded OpenStreetMap buildings, and all **25,223 mapped Goa roads**.
+Explore **exact, real-world Goa** from Tiracol to Palolem and Dudhsagar in **three seamless modes**:
+1. **`Live 3D` (`GOA LIVE`, default landing view — inspired by OVNL):** Live animated 3D transit explorer across **198 moving vehicles** (Konkan & South Western Railway trains, Kadamba KTC & EV buses on real bridges/roads, River Navigation ferries, Mandovi casino/cruise ships, GOI/GOX flights, highway traffic, and Coast Guard helicopter patrols), opaque warm-charcoal/light UI cards, clickable floating line badges, **`Type | Delay`** coloring, **Ride along** with 6 camera presets (`Behind`, `Side`, `Front`, `Above`, `Circle`, `Cab`), an interactive **3D turntable vehicle inspector**, 60-tick journey progress ruler, stop timeline, search (`/`), `Realistic` vs `Vector` map toggle, monsoon rain overlay, and lean-back **TV view**! Data bundled in `public/data/goa-transit.json` (**23 rail stations**, **14 KTC/EV bus routes**, **20 ferry routes**, **2 airports**).
+2. **`3D Drive`:** Drive the Ferrari 458 Italia `.glb`, Goan Vespa Scooter, or Beach 4×4 SUV across all **25,223 mapped Goa roads** with real 3D bridges, physics, gearbox/RPM, skid marks, and procedural Goa audio.
+3. **`Terrain Map`:** Dedicated Google Maps `terrain` view (`@vis.gl/react-google-maps`).
 
 ## What Makes It Real (Zero Synthetic Terrain Blobs)
 

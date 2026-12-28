@@ -1,0 +1,2825 @@
+/* ==========================================================================
+   GOA LIVE — ovnl.app Design Language (Pure Vanilla CSS, Scoped to .ovnl-root)
+   Opaque warm-charcoal / crisp-paper cards, Sofia Sans typography,
+   tabular numerals, zero backdrop blur, zero global leakage.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Tokens, Root Viewport & Map Stage
+   -------------------------------------------------------------------------- */
+
+.ovnl-root,
+.ovnl-root[data-ui="dark"] {
+  --ink: #141416;
+  --panel: #201f1e;
+  --raise: #312f2d;
+  --press: #403d3a;
+  --line: #373432;
+  --text: #faf6ef;
+  --soft: #b5aea5;
+  --main: #faf6ef;
+  --onmain: #1b1a19;
+  --yellow: #ffc917;
+  --ok: #7fd8a8;
+  --late: #ffc65c;
+  --vlate: #ff8a6b;
+  --track: #54504b;
+  --shade: 0 0 0 0.5px rgba(255, 255, 255, 0.11), 0 2px 6px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.45);
+  --shadow-badge: 0 1px 2px rgba(0, 0, 0, 0.55), 0 4px 10px rgba(0, 0, 0, 0.35);
+  --scrim: rgba(10, 10, 12, 0.58);
+  --halo-text: 0 1px 2px rgba(10, 10, 12, 0.95), 0 0 6px rgba(10, 10, 12, 0.85);
+  --gap: 16px;
+  --radius: 18px;
+  --panel-radius: 26px;
+  --pill: 999px;
+  --font: 'Sofia Sans', 'DM Sans', system-ui, -apple-system, sans-serif;
+  --font-cond: 'Sofia Sans Condensed', 'Sofia Sans', 'DM Sans', system-ui, sans-serif;
+  --panel-w: 404px;
+  --legend-w: 234px;
+  --bar-h: 44px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--ink);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  color-scheme: dark;
+  z-index: 10;
+}
+
+.ovnl-root[data-ui="light"] {
+  --ink: #eef0f3;
+  --panel: #fcfcfd;
+  --raise: #eef0f3;
+  --press: #e2e5ea;
+  --line: #e4e7ec;
+  --text: #121a2e;
+  --soft: #5b6478;
+  --main: #121a2e;
+  --onmain: #ffffff;
+  --yellow: #ffc917;
+  --ok: #0b7a4f;
+  --late: #a35c00;
+  --vlate: #c4321c;
+  --track: #c9ced8;
+  --shade: 0 0 0 0.5px rgba(11, 20, 64, 0.12), 0 2px 5px rgba(11, 20, 64, 0.08), 0 10px 28px rgba(11, 20, 64, 0.16);
+  --shadow-badge: 0 1px 2px rgba(11, 20, 64, 0.24), 0 4px 10px rgba(11, 20, 64, 0.16);
+  --scrim: rgba(18, 26, 46, 0.36);
+  --halo-text: 0 1px 2px rgba(252, 252, 253, 0.96), 0 0 6px rgba(252, 252, 253, 0.9);
+  color-scheme: light;
+}
+
+.ovnl-root *,
+.ovnl-root *::before,
+.ovnl-root *::after {
+  box-sizing: border-box;
+}
+
+.ovnl-root.is-inactive,
+.ovnl-root[hidden] {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.ovnl-root button,
+.ovnl-root input,
+.ovnl-root select,
+.ovnl-root textarea {
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+}
+
+.ovnl-root button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ovnl-root button:focus-visible,
+.ovnl-root input:focus-visible,
+.ovnl-root [tabindex]:focus-visible {
+  outline: 2px solid var(--yellow);
+  outline-offset: 2px;
+}
+
+.ovnl-root button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ovnl-root kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: var(--raise);
+  border: 1px solid var(--line);
+  color: var(--soft);
+  font-family: var(--font);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.ovnl-root svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+/* Custom discreet scrollbars inside elevated cards */
+.ovnl-root .ovnl-scroll,
+.ovnl-root .ovnl-search-drop,
+.ovnl-root .ovnl-alerts-pop,
+.ovnl-root .ovnl-prefsmenu,
+.ovnl-root .ovnl-panel-scroll,
+.ovnl-root .ovnl-stops {
+  scrollbar-width: thin;
+  scrollbar-color: var(--track) transparent;
+}
+
+.ovnl-root .ovnl-search-drop::-webkit-scrollbar,
+.ovnl-root .ovnl-alerts-pop::-webkit-scrollbar,
+.ovnl-root .ovnl-prefsmenu::-webkit-scrollbar,
+.ovnl-root .ovnl-panel-scroll::-webkit-scrollbar,
+.ovnl-root .ovnl-stops::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.ovnl-root .ovnl-search-drop::-webkit-scrollbar-thumb,
+.ovnl-root .ovnl-alerts-pop::-webkit-scrollbar-thumb,
+.ovnl-root .ovnl-prefsmenu::-webkit-scrollbar-thumb,
+.ovnl-root .ovnl-panel-scroll::-webkit-scrollbar-thumb,
+.ovnl-root .ovnl-stops::-webkit-scrollbar-thumb {
+  background: var(--track);
+  border-radius: 999px;
+}
+
+/* Map canvas stage */
+.ovnl-root .ovnl-map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--ink);
+  cursor: grab;
+  z-index: 1;
+}
+
+.ovnl-root .ovnl-map:active {
+  cursor: grabbing;
+}
+
+.ovnl-root .ovnl-map.is-turn-mode {
+  cursor: ew-resize;
+}
+
+.ovnl-root .ovnl-map canvas,
+.ovnl-root .ovnl-map .maplibregl-canvas {
+  outline: none;
+  display: block;
+}
+
+/* Suppress default MapLibre corner chrome (custom .ovnl-foot owns attribution) */
+.ovnl-root .maplibregl-ctrl-logo,
+.ovnl-root .maplibregl-ctrl-attrib {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* UI Hidden fade/slide transitions */
+.ovnl-root .ovnl-top,
+.ovnl-root .ovnl-controls,
+.ovnl-root .ovnl-legend,
+.ovnl-root .ovnl-hello,
+.ovnl-root .ovnl-pad,
+.ovnl-root .ovnl-panel,
+.ovnl-root .ovnl-foot,
+.ovnl-root .ovnl-alerts-pop,
+.ovnl-root .ovnl-prefsmenu,
+.ovnl-root .ovnl-weather-pop {
+  transition: opacity 0.24s var(--ease), transform 0.28s var(--ease), visibility 0.24s linear;
+}
+
+.ovnl-root.ui-hidden .ovnl-top,
+.ovnl-root.ui-hidden .ovnl-controls,
+.ovnl-root.ui-hidden .ovnl-legend,
+.ovnl-root.ui-hidden .ovnl-hello,
+.ovnl-root.ui-hidden .ovnl-pad,
+.ovnl-root.ui-hidden .ovnl-panel,
+.ovnl-root.ui-hidden .ovnl-foot,
+.ovnl-root.ui-hidden .ovnl-alerts-pop,
+.ovnl-root.ui-hidden .ovnl-prefsmenu,
+.ovnl-root.ui-hidden .ovnl-weather-pop,
+.ovnl-root .ui-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.ovnl-root.ui-hidden .ovnl-top,
+.ovnl-root.ui-hidden .ovnl-controls {
+  transform: translateY(-10px);
+}
+
+.ovnl-root.ui-hidden .ovnl-legend,
+.ovnl-root.ui-hidden .ovnl-hello,
+.ovnl-root.ui-hidden .ovnl-pad,
+.ovnl-root.ui-hidden .ovnl-foot {
+  transform: translateY(10px);
+}
+
+.ovnl-root.ui-hidden .ovnl-panel {
+  transform: translateX(18px);
+}
+
+.ovnl-root .ovnl-restore-pill {
+  position: fixed;
+  right: var(--gap);
+  bottom: var(--gap);
+  z-index: 40;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: var(--pill);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shade);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.ovnl-root .ovnl-restore-pill:hover {
+  background: var(--raise);
+}
+
+/* Loading scrim (non-intrusive subtle pill during boot) */
+.ovnl-root .ovnl-loading {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  border-radius: var(--pill);
+  background: var(--panel);
+  box-shadow: var(--shade);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.ovnl-root .ovnl-spinner {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  border-top-color: var(--yellow);
+  animation: ovnl-spin 0.75s linear infinite;
+}
+
+@keyframes ovnl-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   2. Top-Left Bar (.ovnl-top): Brand, Search, Go Actions
+   -------------------------------------------------------------------------- */
+
+.ovnl-root .ovnl-top {
+  position: fixed;
+  top: var(--gap);
+  left: var(--gap);
+  z-index: 32;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 380px);
+  pointer-events: none;
+}
+
+.ovnl-root .ovnl-top > * {
+  pointer-events: auto;
+}
+
+/* Brand pill */
+.ovnl-root .ovnl-brand {
+  height: var(--bar-h);
+  padding: 0 15px 0 8px;
+  border-radius: var(--pill);
+  background: var(--panel);
+  box-shadow: var(--shade);
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.14s ease;
+}
+
+.ovnl-root .ovnl-brand:hover {
+  background: var(--raise);
+}
+
+.ovnl-root .ovnl-brand-icon,
+.ovnl-root .ovnl-brand-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: var(--yellow);
+  color: #141416;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-weight: 800;
+}
+
+.ovnl-root .ovnl-brand-word,
+.ovnl-root .ovnl-brand-name {
+  font-family: var(--font-cond);
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+  color: var(--text);
+  line-height: 1;
+}
+
+/* Search pill + results popover */
+.ovnl-root .ovnl-search {
+  position: relative;
+  width: 300px;
+  min-width: 190px;
+  flex: 0 1 300px;
+}
+
+.ovnl-root .ovnl-search-bar,
+.ovnl-root .ovnl-search-box {
+  height: var(--bar-h);
+  width: 100%;
+  padding: 0 10px 0 14px;
+  border-radius: var(--pill);
+  background: var(--panel);
+  box-shadow: var(--shade);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  transition: box-shadow 0.14s ease, background 0.14s ease;
+}
+
+.ovnl-root .ovnl-search-bar:focus-within,
+.ovnl-root .ovnl-search-box:focus-within,
+.ovnl-root .ovnl-search.is-open .ovnl-search-bar {
+  box-shadow: 0 0 0 1.5px var(--yellow), 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+
+.ovnl-root .ovnl-search-icon {
+  color: var(--soft);
+  flex-shrink: 0;
+}
+
+.ovnl-root .ovnl-search input {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  outline: none;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.ovnl-root .ovnl-search input:focus-visible {
+  outline: none;
+}
+
+.ovnl-root .ovnl-search input::placeholder {
+  color: var(--soft);
+}
+
+.ovnl-root .ovnl-search-clear {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--raise);
+  color: var(--soft);
+  flex-shrink: 0;
+  font-size: 13px;
+}
+
+.ovnl-root .ovnl-search-clear:hover {
+  background: var(--press);
+  color: var(--text);
+}
+
+.ovnl-root .ovnl-search-drop {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  width: min(360px, calc(100vw - 32px));
+  max-height: min(440px, calc(100vh - 120px));
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shade);
+  z-index: 55;
+}
+
+.ovnl-root .ovnl-search-group {
+  padding: 8px 10px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.055em;
+  text-transform: uppercase;
+  color: var(--soft);
+}
+
+.ovnl-root .ovnl-search-item {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 12px;
+  gap: 10px;
+  color: var(--text);
+  transition: background 0.12s ease;
+}
+
+.ovnl-root .ovnl-search-item:hover,
+.ovnl-root .ovnl-search-item.is-active,
+.ovnl-root .ovnl-search-item[aria-selected="true"] {
+  background: var(--raise);
+}
+
+.ovnl-root .ovnl-search-item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ovnl-root .ovnl-search-item-label {
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ovnl-root .ovnl-search-item-sub {
+  font-size: 12px;
+  color: var(--soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ovnl-root .ovnl-search-kind {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--raise);
+  color: var(--soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ovnl-root .ovnl-search-empty {
+  padding: 20px 14px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--soft);
+}
+
+/* Go pill group */
+.ovnl-root .ovnl-go {
+  height: var(--bar-h);
+  padding: 4px;
+  border-radius: var(--pill);
+  background: var(--panel);
+  box-shadow: var(--shade);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.ovnl-root .ovnl-go > button,
+.ovnl-root .ovnl-go > div > button {
+  height: 36px;
+  padding: 0 13px;
+  border-radius: var(--pill);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.ovnl-root .ovnl-go > button:hover,
+.ovnl-root .ovnl-go > div > button:hover {
+  background: var(--raise);
+}
+
+.ovnl-root .ovnl-go > button:active,
+.ovnl-root .ovnl-go > div > button:active {
+  background: var(--press);
+}
+
+.ovnl-root .ovnl-go > button[aria-pressed="true"],
+.ovnl-root .ovnl-go > div > button[aria-pressed="true"],
+.ovnl-root .ovnl-go > button.is-active,
+.ovnl-root .ovnl-go > div > button.is-active {
+  background: var(--raise);
+  color: var(--text);
+}
+
+.ovnl-root .ovnl-go > button.primary {
+  background: var(--main);
+  color: var(--onmain);
+  padding: 0 15px;
+}
+
+.ovnl-root .ovnl-go > button.primary:hover {
+  filter: brightness(0.93);
+  background: var(--main);
+}
+
+.ovnl-root .ovnl-alert-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--late);
+  flex-shrink: 0;
+}
+
+.ovnl-root .ovnl-alert-dot.is-major {
+  background: var(--vlate);
+}
+
+.ovnl-root .ovnl-alert-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--pill);
+  background: var(--late);
+  color: #141416;
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+/* --------------------------------------------------------------------------
+   3. Top-Right Controls Pill (.ovnl-controls) & Menus
+   -------------------------------------------------------------------------- */
+
+.ovnl-root .ovnl-controls {
+  position: fixed;
+  top: var(--gap);
+  right: var(--gap);
+  z-index: 32;
+  height: var(--bar-h);
+  padding: 4px;
+  border-radius: var(--pill);
+  background: var(--panel);
+  box-shadow: var(--shade);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ovnl-root .ovnl-controls > button,
+.ovnl-root .ovnl-controls > .ovnl-ctrl-btn {
+  height: 36px;
+  min-width: 36px;
+  padding: 0 10px;
+  border-radius: var(--pill);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.ovnl-root .ovnl-controls > button.icon-only,
+.ovnl-root .ovnl-controls > .ovnl-ctrl-btn.icon-only {
+  width: 36px;
+  padding: 0;
+}
+
+.ovnl-root .ovnl-controls > button:hover,
+.ovnl-root .ovnl-controls > .ovnl-ctrl-btn:hover {
+  background: var(--raise);
+}
+
+.ovnl-root .ovnl-controls > button:active,
+.ovnl-root .ovnl-controls > .ovnl-ctrl-btn:active {
+  background: var(--press);
+}
+
+.ovnl-root .ovnl-controls > button[aria-pressed="true"],
+.ovnl-root .ovnl-controls > .ovnl-ctrl-btn[aria-pressed="true"],
+.ovnl-root .ovnl-controls > .ovnl-ctrl-btn.is-active {
+  background: var(--main);
+  color: var(--onmain);
+}
+
+.ovnl-root .ovnl-controls > button[aria-pressed="true"]:hover,
+.ovnl-root .ovnl-controls > .ovnl-ctrl-btn[aria-pressed="true"]:hover {
+  background: var(--main);
+  filter: brightness(0.93);
+}
+
+.ovnl-root .ovnl-controls > button.is-realistic[aria-pressed="true"] {
+  background: var(--main);
+  color: var(--onmain);
+}
+
+.ovnl-root .ovnl-ctrl-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: var(--line);
+  flex-shrink: 0;
+}
+
+/* Weather / time-of-day popover */
+.ovnl-root .ovnl-weather-pop {
+  position: fixed;
+  top: calc(var(--gap) + var(--bar-h) + 8px);
+  right: var(--gap);
+  z-index: 48;
+  width: 264px;
+  padding: 14px;
+  border-radius: 20px;
+  background: var(--panel);
+  box-shadow: var(--shade);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ovnl-root .ovnl-pop-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--soft);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ovnl-root .ovnl-time-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.ovnl-root .ovnl-chip-btn {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: var(--raise);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.ovnl-root .ovnl-chip-btn:hover {
+  background: var(--press);
+}
+
+.ovnl-root .ovnl-chip-btn[aria-pressed="true"],
+.ovnl-root .ovnl-chip-btn.is-active {
+  background: var(--main);
+  color: var(--onmain);
+}
+
+/* Settings sliders popover (.ovnl-prefsmenu) */
+.ovnl-root .ovnl-prefsmenu {
+  position: fixed;
+  top: calc(var(--gap) + var(--bar-h) + 8px);
+  right: var(--gap);
+  z-index: 48;
+  width: 290px;
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
+  padding: 14px;
+  border-radius: 20px;
+  background: var(--panel);
+  box-shadow: var(--shade);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ovnl-root .ovnl-prefs-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ovnl-root .ovnl-prefs-section + .ovnl-prefs-section {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.ovnl-root .ovnl-pref-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 32px;
+  padding: 4px 6px;
+  margin: 0 -6px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s ease;
+}
+
+.ovnl-root .ovnl-pref-row:hover {
+  background: var(--raise);
+}
+
+.ovnl-root .ovnl-pref-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.ovnl-root .ovnl-pref-action {
+  width: 100%;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border-radius: 11px;
+  background: var(--raise);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ovnl-root .ovnl-pref-action:hover {
+  background: var(--press);
+}
+
+/* Toggle Switch (.ovnl-sw) — exact 26×16px OVNL pill switch */
+.ovnl-root .ovnl-sw {
+  position: relative;
+  display: inline-block;
+  width: 26px;
+  height: 16px;
+  border-radius: var(--pill);
+  background: var(--track);
+  flex: 0 0 26px;
+  transition: background 0.16s var(--ease);
+}
+
+.ovnl-root .ovnl-sw::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  transition: transform 0.16s var(--ease);
+}
+
+.ovnl-root .ovnl-sw.is-on,
+.ovnl-root .ovnl-sw[data-on="true"],
+.ovnl-root [aria-checked="true"] .ovnl-sw,
+.ovnl-root [aria-pressed="true"] .ovnl-sw,
+.ovnl-root .ovnl-sw[aria-checked="true"] {
+  background: var(--c, var(--yellow));
+}
+
+.ovnl-root .ovnl-sw.is-on::after,
+.ovnl-root .ovnl-sw[data-on="true"]::after,
+.ovnl-root [aria-checked="true"] .ovnl-sw::after,
+.ovnl-root [aria-pressed="true"] .ovnl-sw::after,
+.ovnl-root .ovnl-sw[aria-checked="true"]::after {
+  transform: translateX(10px);
+}
+
+/* Light-background mode colors (like Ferry #ffffff) keep crisp thumb contrast */
+.ovnl-root[data-ui="light"] .ovnl-sw.is-on[data-mode="ferry"],
+.ovnl-root[data-ui="light"] .ovnl-mode-row[data-mode="ferry"] .ovnl-sw.is-on {
+  background: #8a94a6;
+}
+
+.ovnl-root .ovnl-mode-row[data-mode="ferry"] .ovnl-sw.is-on::after,
+.ovnl-root .ovnl-mode-row[data-mode="train"] .ovnl-sw.is-on::after,
+.ovnl-root .ovnl-mode-row[data-mode="plane"] .ovnl-sw.is-on::after {
+  background: #141416;
+}
+
+/* Segmented control (.ovnl-seg) */
+.ovnl-root .ovnl-seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  width: 100%;
+  padding: 3px;
+  border-radius: var(--pill);
+  background: var(--raise);
+  gap: 2px;
+}
+
+.ovnl-root .ovnl-seg button {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--pill);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--soft);
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.ovnl-root .ovnl-seg button:hover {
+  color: var(--text);
+}
+
+.ovnl-root .ovnl-seg button[aria-pressed="true"],
+.ovnl-root .ovnl-seg button[aria-selected="true"],
+.ovnl-root .ovnl-seg button.is-active {
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+
+.ovnl-root[data-ui="light"] .ovnl-seg button[aria-pressed="true"],
+.ovnl-root[data-ui="light"] .ovnl-seg button[aria-selected="true"],
+.ovnl-root[data-ui="light"] .ovnl-seg button.is-active {
+  box-shadow: 0 1px 3px rgba(11, 20, 64, 0.14);
+}
+
+/* --------------------------------------------------------------------------
+   4. Bottom-Left Legend Card (.ovnl-legend)
+   -------------------------------------------------------------------------- */
+
+.ovnl-root .ovnl-legend {
+  position: fixed;
+  left: var(--gap);
+  bottom: var(--gap);
+  z-index: 26;
+  width: var(--legend-w);
+  padding: 16px 16px 14px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shade);
+  display: flex;
+  flex-direction: column;
+}
+
+.ovnl-root .ovnl-total {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.ovnl-root .ovnl-total-num {
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 0.98;
+  letter-spacing: -0.03em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.ovnl-root .ovnl-total-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--soft);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ovnl-root .ovnl-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
+  animation: ovnl-pulse 2s ease-in-out infinite;
+}
+
+@keyframes ovnl-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+.ovnl-root .ovnl-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 10px 0 11px;
+}
+
+.ovnl-root .ovnl-mode-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 30px;
+  padding: 0 6px;
+  margin: 0 -6px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 0.12s ease, opacity 0.16s ease;
+}
+
+.ovnl-root .ovnl-mode-row:hover {
+  background: var(--raise);
+}
+
+.ovnl-root .ovnl-mode-row.is-off {
+  opacity: 0.52;
+}
+
+.ovnl-root .ovnl-mode-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ovnl-root .ovnl-mode-count {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+  transition: opacity 0.12s ease;
+}
+
+.ovnl-root .ovnl-only {
+  position: absolute;
+  right: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--pill);
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--line);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease, background 0.12s ease;
+}
+
+.ovnl-root .ovnl-mode-row:hover .ovnl-only,
+.ovnl-root .ovnl-mode-row:focus-within .ovnl-only {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.ovnl-root .ovnl-mode-row:hover .ovnl-mode-count,
+.ovnl-root .ovnl-mode-row:focus-within .ovnl-mode-count {
+  opacity: 0;
+}
+
+.ovnl-root .ovnl-only:hover {
+  background: var(--main);
+  color: var(--onmain);
+  box-shadow: none;
+}
+
+.ovnl-root .ovnl-legend-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.ovnl-root .ovnl-legend-eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--soft);
+}
+
+.ovnl-root .ovnl-delay-key {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--soft);
+}
+
+.ovnl-root .ovnl-delay-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ovnl-root .ovnl-delay-key i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.ovnl-root .ovnl-jams-note {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--soft);
+  padding-top: 2px;
+}
+
+/* --------------------------------------------------------------------------
+   5. Onboarding Welcome Card (.ovnl-hello)
+   -------------------------------------------------------------------------- */
+
+.ovnl-root .ovnl-hello {
+  position: fixed;
+  left: calc(var(--gap) + var(--legend-w) + 12px);
+  bottom: var(--gap);
+  z-index: 25;
+  max-width: 420px;
+  width: min(420px, calc(100vw - var(--legend-w) - 188px));
+  padding: 18px 20px;
+  border-radius: 22px;
+  background: var(--panel);
+  box-shadow: var(--shade);
+}
+
+.ovnl-root.has-panel .ovnl-hello {
+  max-width: min(380px, calc(100vw - var(--legend-w) - var(--panel-w) - 196px));
+}
+
+.ovnl-root .ovnl-hello-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--raise);
+  color: var(--soft);
+  font-size: 15px;
+}
+
+.ovnl-root .ovnl-hello-close:hover {
+  background: var(--press);
+  color: var(--text);
+}
+
+.ovnl-root .ovnl-hello h2 {
+  margin: 0 28px 6px 0;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
+  color: var(--text);
+}
+
+.ovnl-root .ovnl-hello p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--soft);
+}
+
+.ovnl-root .ovnl-hello-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.ovnl-root .ovnl-hello-actions button {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: var(--pill);
+  background: var(--raise);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.ovnl-root .ovnl-hello-actions button:hover {
+  background: var(--press);
+}
+
+.ovnl-root .ovnl-hello-actions button.primary {
+  background: var(--main);
+  color: var(--onmain);
+}
+
+.ovnl-root .ovnl-hello-actions button.primary:hover {
+  background: var(--main);
+  filter: brightness(0.93);
+}
+
+/* --------------------------------------------------------------------------
+   6. Bottom-Right Camera Pad (.ovnl-pad) & Compass Dial (.ovnl-dial)
+   -------------------------------------------------------------------------- */
+
+.ovnl-root .ovnl-pad {
+  position: fixed;
+  right: var(--gap);
+  bottom: calc(var(--gap) + 34px);
+  z-index: 26;
+  width: 138px;
+  padding: 10px;
+  border-radius: 20px;
+  background: var(--panel);
+  box-shadow: var(--shade);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.ovnl-root.has-panel .ovnl-pad {
+  right: calc(var(--gap) + var(--panel-w) + 12px);
+}
+
+.ovnl-root .ovnl-pad-grid {
+  display: grid;
+  grid-template-columns: 30px 52px 30px;
+  grid-template-rows: 26px 52px 26px;
+  align-items: center;
+  justify-items: center;
+  gap: 2px;
+}
+
+.ovnl-root .ovnl-pad-btn {
+  width: 28px;
+  height: 26px;
+  border-radius: 9px;
+  color: var(--soft);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.ovnl-root .ovnl-pad-btn:hover {
+  background: var(--raise);
+  color: var(--text);
+}
+
+.ovnl-root .ovnl-pad-btn:active {
+  background: var(--press);
+}
+
+.ovnl-root .ovnl-pad-up {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.ovnl-root .ovnl-pad-left {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.ovnl-root .ovnl-pad-right {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+.ovnl-root .ovnl-pad-down {
+  grid-column: 2;
+  grid-row: 3;
+}
+
+.ovnl-root .ovnl-dial {
+  grid-column: 2;
+  grid-row: 2;
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--raise);
+  border: 1px solid var(--line);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+  color: var(--text);
+  cursor: grab;
+  touch-action: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.ovnl-root .ovnl-dial:hover {
+  background: var(--press);
+  border-color: var(--track);
+}
+
+.ovnl-root .ovnl-dial:active {
+  cursor: grabbing;
+}
+
+.ovnl-root .ovnl-dial-ring {
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  pointer-events: none;
+  transform: rotate(var(--bearing, 0deg));
+}
+
+.ovnl-root .ovnl-dial-arrow {
+  width: 0;
+  height: 0;
+  margin-top: -1px;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-bottom: 8px solid var(--yellow);
+}
+
+.ovnl-root .ovnl-dial-n {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--text);
+  pointer-events: none;
+}
+
+.ovnl-root .ovnl-pad-zoom {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  width: 100%;
+  gap: 4px;
+}
+
+.ovnl-root .ovnl-pad-zoom button {
+  height: 30px;
+  border-radius: 10px;
+  background: var(--raise);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.ovnl-root .ovnl-pad-zoom button:hover {
+  background: var(--press);
+}
+
+.ovnl-root .ovnl-pad-help {
+  position: absolute;
+  right: calc(100% + 10px);
+  bottom: 0;
+  width: 248px;
+  padding: 13px 14px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shade);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 40;
+}
+
+.ovnl-root .ovnl-pad-help-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--soft);
+}
+
+/* --------------------------------------------------------------------------
+   7. Vehicle Inspector Panel (.ovnl-panel) — 404px, 26px radius, 3D Stage
+   -------------------------------------------------------------------------- */
+
+.ovnl-root .ovnl-panel {
+  position: fixed;
+  right: var(--gap);
+  top: 138px;
+  bottom: calc(var(--gap) + 34px);
+  z-index: 28;
+  width: var(--panel-w);
+  max-height: calc(100vh - 188px);
+  border-radius: var(--panel-radius);
+  background: var(--panel);
+  box-shadow: var(--shade);
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+}
+
+/* 2nd WebGL turntable canvas overlapping top edge of .ovnl-panel */
+.ovnl-root .ovnl-stage {
+  position: relative;
+  height: 184px;
+  margin: -74px 0 0;
+  border-radius: var(--panel-radius) var(--panel-radius) 0 0;
+  flex-shrink: 0;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  overflow: hidden;
+}
+
+.ovnl-root .ovnl-stage:active {
+  cursor: grabbing;
+}
+
+.ovnl-root .ovnl-stage canvas {
+  position: relative;
+  z-index: 2;
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+}
+
+/* Soft radial ground shadow under turntable model */
+.ovnl-root .ovnl-stage::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  width: 68%;
+  height: 44px;
+  transform: translateX(-50%);
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.22) 48%, transparent 74%);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.ovnl-root[data-ui="light"] .ovnl-stage::before {
+  background: radial-gradient(ellipse at center, rgba(18, 26, 46, 0.24) 0%, rgba(18, 26, 46, 0.09) 48%, transparent 74%);
+}
+
+/* Subtle bottom/side fade so turntable melts cleanly into the card */
+.ovnl-root .ovnl-stage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(to bottom, transparent 62%, var(--panel) 100%),
+    linear-gradient(to right, var(--panel) 0%, transparent 10%, transparent 90%, var(--panel) 100%);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.ovnl-root .ovnl-stage-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  z-index: 4;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--soft);
+  pointer-events: none;
+  opacity: 0.78;
+}
+
+.ovnl-root .ovnl-panel-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 6;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--raise);
+  color: var(--text);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+  font-size: 16px;
+}
+
+.ovnl-root .ovnl-panel-close:hover {
+  background: var(--press);
+}
+
+.ovnl-root .ovnl-panel-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 0 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+/* Fallback padding when content mounts directly inside .ovnl-panel */
+.ovnl-root .ovnl-panel-head {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: -4px;
+}
+
+.ovnl-root .ovnl-panel-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--soft);
+}
+
+/* Tight colored rectangular line badge (VB-22229, EV-1, PJM-BTM, 6E-512) */
+.ovnl-root .ovnl-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 22px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--c, var(--yellow));
+  color: #141416;
+  font-family: var(--font-cond);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.025em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.ovnl-root .ovnl-badge.is-light-text,
+.ovnl-root .ovnl-badge[data-mode="emergency"] {
+  color: #ffffff;
+}
+
+.ovnl-root .ovnl-dest {
+  margin: 0;
+  font-size: 25px;
+  font-weight: 800;
+  letter-spacing: -0.028em;
+  line-height: 1.1;
+  color: var(--text);
+}
+
+.ovnl-root .ovnl-subline {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--soft);
+}
+
+/* 3-col facts grid: Speed | Next stop | Timetable */
+.ovnl-root .ovnl-facts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.ovnl-root .ovnl-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 10px;
+  min-width: 0;
+}
+
+.ovnl-root .ovnl-fact:first-child {
+  padding-left: 0;
+}
+
+.ovnl-root .ovnl-fact:last-child {
+  padding-right: 0;
+}
+
+.ovnl-root .ovnl-fact + .ovnl-fact {
+  border-left: 1px solid var(--line);
+}
+
+.ovnl-root .ovnl-fact-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--soft);
+}
+
+.ovnl-root .ovnl-fact-value {
+  font-size: 16.5px;
+  font-weight: 800;
+  line-height: 1.18;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ovnl-root .ovnl-fact-value.is-ok,
+.ovnl-root .is-ok {
+  color: var(--ok);
+}
+
+.ovnl-root .ovnl-fact-value.is-late,
+.ovnl-root .is-late {
+  color: var(--late);
+}
+
+.ovnl-root .ovnl-fact-value.is-vlate,
+.ovnl-root .is-vlate {
+  color: var(--vlate);
+}
+
+.ovnl-root .ovnl-fact-sub {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--soft);
+}
+
+/* 60-tick horizontal progress ruler (.ovnl-ruler) */
+.ovnl-root .ovnl-ruler {
+  position: relative;
+  height: 28px;
+  margin: 0 2px;
+  display: flex;
+  align-items: center;
+}
+
+/* Base 60-tick track */
+.ovnl-root .ovnl-ruler::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 10px;
+  transform: translateY(-50%);
+  background-image: linear-gradient(
+    to right,
+    var(--track) 0 1px,
+    transparent 1px
+  );
+  background-size: calc(100% / 59) 10px;
+  background-repeat: repeat-x;
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+.ovnl-root .ovnl-ruler-track {
+  position: relative;
+  width: 100%;
+  height: 3px;
+  border-radius: var(--pill);
+  background: var(--line);
+}
+
+.ovnl-root .ovnl-ruler-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: var(--pill);
+  background: var(--c, var(--yellow));
+}
+
+.ovnl-root .ovnl-ruler b {
+  position: absolute;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--panel);
+  border: 1.5px solid var(--track);
+  z-index: 2;
+}
+
+.ovnl-root .ovnl-ruler b.is-passed {
+  background: var(--c, var(--yellow));
+  border-color: var(--c, var(--yellow));
+}
+
+.ovnl-root .ovnl-ruler em {
+  position: absolute;
+  top: 50%;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--c, var(--yellow));
+  border: 2.5px solid var(--panel);
+  box-shadow: 0 0 0 1.5px var(--c, var(--yellow)), 0 2px 8px rgba(0, 0, 0, 0.45);
+  z-index: 3;
+}
+
+.ovnl-root .ovnl-ruler-labels {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--soft);
+  margin-top: -10px;
+}
+
+/* Action pills row inside panel */
+.ovnl-root .ovnl-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ovnl-root .ovnl-panel-actions button {
+  flex: 1;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--pill);
+  background: var(--raise);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.ovnl-root .ovnl-panel-actions button:hover {
+  background: var(--press);
+}
+
+.ovnl-root .ovnl-panel-actions button.primary {
+  background: var(--main);
+  color: var(--onmain);
+}
+
+.ovnl-root .ovnl-panel-actions button.primary:hover {
+  background: var(--main);
+  filter: brightness(0.93);
+}
+
+/* 6 camera preset pills (3×2 grid) */
+.ovnl-root .ovnl-section-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.055em;
+  text-transform: uppercase;
+  color: var(--soft);
+  margin-bottom: 6px;
+}
+
+.ovnl-root .ovnl-cams {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.ovnl-root .ovnl-cams button {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: var(--raise);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 700;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.ovnl-root .ovnl-cams button:hover {
+  background: var(--press);
+}
+
+.ovnl-root .ovnl-cams button[aria-pressed="true"],
+.ovnl-root .ovnl-cams button.is-active {
+  background: var(--main);
+  color: var(--onmain);
+}
+
+/* Inline alert banner inside inspector */
+.ovnl-root .ovnl-alert-inline {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 198, 92, 0.12);
+  border: 1px solid rgba(255, 198, 92, 0.35);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.ovnl-root[data-ui="light"] .ovnl-alert-inline {
+  background: rgba(163, 92, 0, 0.08);
+  border-color: rgba(163, 92, 0, 0.28);
+}
+
+/* Vertical stop timeline (.ovnl-stops) */
+.ovnl-root .ovnl-stops {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 2px 0 4px;
+}
+
+.ovnl-root .ovnl-stop {
+  position: relative;
+  display: grid;
+  grid-template-columns: 46px 20px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 6px;
+  margin: 0 -6px;
+  border-radius: 10px;
+}
+
+.ovnl-root .ovnl-stop.is-next {
+  background: var(--raise);
+}
+
+.ovnl-root .ovnl-stop-time {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--text);
+}
+
+.ovnl-root .ovnl-stop-time small {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--late);
+}
+
+.ovnl-root .ovnl-stop-node {
+  position: relative;
+  height: 100%;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Continuous vertical spine */
+.ovnl-root .ovnl-stop-node::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -8px;
+  bottom: -8px;
+  width: 3px;
+  transform: translateX(-50%);
+  background: var(--c, var(--yellow));
+}
+
+.ovnl-root .ovnl-stop:first-child .ovnl-stop-node::before {
+  top: 50%;
+}
+
+.ovnl-root .ovnl-stop:last-child .ovnl-stop-node::before {
+  bottom: 50%;
+}
+
+.ovnl-root .ovnl-stop.is-passed .ovnl-stop-node::before {
+  background: var(--track);
+}
+
+.ovnl-root .ovnl-stop-dot {
+  position: relative;
+  z-index: 2;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--panel);
+  border: 2.5px solid var(--c, var(--yellow));
+}
+
+.ovnl-root .ovnl-stop.is-passed .ovnl-stop-dot {
+  background: var(--track);
+  border-color: var(--track);
+  width: 8px;
+  height: 8px;
+}
+
+.ovnl-root .ovnl-stop.is-next .ovnl-stop-dot {
+  width: 12px;
+  height: 12px;
+  background: var(--c, var(--yellow));
+  border: 2.5px solid var(--panel);
+  box-shadow: 0 0 0 2px var(--c, var(--yellow));
+}
+
+.ovnl-root .ovnl-stop-name {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--text);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ovnl-root .ovnl-stop.is-passed .ovnl-stop-name,
+.ovnl-root .ovnl-stop.is-passed .ovnl-stop-time {
+  color: var(--soft);
+  opacity: 0.65;
+}
+
+.ovnl-root .ovnl-stop.is-next .ovnl-stop-name {
+  font-weight: 800;
+}
+
+.ovnl-root .ovnl-platform {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--raise);
+  border: 1px solid var(--line);
+  color: var(--soft);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ovnl-root .ovnl-stop.is-next .ovnl-platform {
+  background: var(--panel);
+  color: var(--text);
+}
+
+/* Specs card: "About this vehicle" */
+.ovnl-root .ovnl-specs {
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--raise);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ovnl-root .ovnl-specs h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.ovnl-root .ovnl-specs-grid,
+.ovnl-root .ovnl-specs dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+
+.ovnl-root .ovnl-spec-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.ovnl-root .ovnl-specs dt,
+.ovnl-root .ovnl-spec-k {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--soft);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ovnl-root .ovnl-specs dd,
+.ovnl-root .ovnl-spec-v {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.ovnl-root .ovnl-source-note {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--soft);
+}
+
+/* Copy / Share Toast feedback pill */
+.ovnl-root .ovnl-toast {
+  position: fixed;
+  left: 50%;
+  top: calc(var(--gap) + var(--bar-h) + 14px);
+  transform: translateX(-50%);
+  z-index: 70;
+  padding: 9px 16px;
+  border-radius: var(--pill);
+  background: var(--main);
+  color: var(--onmain);
+  box-shadow: var(--shade);
+  font-size: 13px;
+  font-weight: 700;
+  pointer-events: none;
+  animation: ovnl-fade-up 0.2s var(--ease);
+}
+
+@keyframes ovnl-fade-up {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   8. Floating Map Badges Overlay (.ovnl-badges-layer)
+   -------------------------------------------------------------------------- */
+
+.ovnl-root .ovnl-badges-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Live vehicle floating badge */
+.ovnl-root .ovnl-vbadge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, calc(-100% - 8px));
+  pointer-events: auto;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--c, var(--yellow));
+  color: #141416;
+  font-family: var(--font-cond);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.025em;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: var(--shadow-badge);
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  will-change: transform;
+  transition: box-shadow 0.14s ease, filter 0.14s ease;
+}
+
+.ovnl-root .ovnl-vbadge::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 4px solid var(--c, var(--yellow));
+}
+
+.ovnl-root .ovnl-vbadge[data-mode="emergency"],
+.ovnl-root .ovnl-vbadge.is-light-text {
+  color: #ffffff;
+}
+
+.ovnl-root .ovnl-vbadge:hover {
+  z-index: 20;
+  filter: brightness(1.06);
+  box-shadow: 0 0 0 2px #ffffff, 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+.ovnl-root .ovnl-vbadge.is-selected,
+.ovnl-root .ovnl-vbadge[aria-pressed="true"] {
+  z-index: 25;
+  height: 23px;
+  padding: 0 8px;
+  font-size: 12.5px;
+  box-shadow: 0 0 0 2.5px var(--main), 0 0 0 4.5px var(--yellow), 0 6px 18px rgba(0, 0, 0, 0.52);
+}
+
+.ovnl-root .ovnl-vbadge-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #141416;
+  opacity: 0.72;
+}
+
+.ovnl-root .ovnl-vbadge-dot.is-late {
+  background: #8b3a00;
+  opacity: 1;
+}
+
+.ovnl-root .ovnl-vbadge-dot.is-vlate {
+  background: #7f1200;
+  opacity: 1;
+}
+
+/* Yellow circular scooter/bike rental hub badge */
+.ovnl-root .ovnl-hub-badge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  height: 24px;
+  padding: 0 8px 0 6px;
+  border-radius: var(--pill);
+  background: var(--yellow);
+  color: #141416;
+  border: 1.5px solid rgba(20, 20, 22, 0.72);
+  box-shadow: var(--shadow-badge);
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+  will-change: transform;
+  z-index: 10;
+}
+
+.ovnl-root .ovnl-hub-badge:hover {
+  z-index: 19;
+  filter: brightness(1.06);
+  box-shadow: 0 0 0 2px #141416, 0 4px 12px rgba(0, 0, 0, 0.42);
+}
+
+/* Station / terminal / airport pin */
+.ovnl-root .ovnl-station-pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-shadow: var(--halo-text);
+  will-change: transform;
+  z-index: 6;
+}
+
+.ovnl-root .ovnl-station-pin::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--panel);
+  border: 2px solid var(--yellow);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+  flex-shrink: 0;
+}
+
+.ovnl-root .ovnl-station-pin.is-ferry::before {
+  border-color: #ffffff;
+}
+
+.ovnl-root .ovnl-station-pin.is-airport::before {
+  border-color: #b8f574;
+  width: 8px;
+  height: 8px;
+}
+
+.ovnl-root .ovnl-station-pin.is-bus::before {
+  border-color: #74e3cf;
+}
+
+.ovnl-root .ovnl-station-pin:hover {
+  z-index: 18;
+  color: var(--yellow);
+}
+
+/* --------------------------------------------------------------------------
+   9. Alerts Popover (.ovnl-alerts-pop) & About Modal
+   -------------------------------------------------------------------------- */
+
+.ovnl-root .ovnl-alerts-pop {
+  position: fixed;
+  top: calc(var(--gap) + var(--bar-h) + 8px);
+  left: var(--gap);
+  z-index: 48;
+  width: 364px;
+  max-width: calc(100vw - 32px);
+  max-height: min(470px, calc(100vh - 108px));
+  overflow-y: auto;
+  padding: 14px;
+  border-radius: 22px;
+  background: var(--panel);
+  box-shadow: var(--shade);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ovnl-root .ovnl-alerts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ovnl-root .ovnl-alerts-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.ovnl-root .ovnl-alert-card {
+  width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 4px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  background: var(--raise);
+  border-left: 3px solid var(--ok);
+  color: var(--text);
+  transition: background 0.12s ease;
+}
+
+.ovnl-root .ovnl-alert-card.is-warn {
+  border-left-color: var(--late);
+}
+
+.ovnl-root .ovnl-alert-card.is-major {
+  border-left-color: var(--vlate);
+}
+
+.ovnl-root .ovnl-alert-card:hover {
+  background: var(--press);
+}
+
+.ovnl-root .ovnl-alert-card-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ovnl-root .ovnl-alert-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.ovnl-root .ovnl-alert-meta {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--soft);
+}
+
+.ovnl-root .ovnl-alert-summary {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--soft);
+}
+
+/* About modal */
+.ovnl-root .ovnl-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  background: var(--scrim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.ovnl-root .ovnl-about-card {
+  width: min(440px, 100%);
+  padding: 22px;
+  border-radius: 24px;
+  background: var(--panel);
+  box-shadow: var(--shade);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ovnl-root .ovnl-about-card h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.ovnl-root .ovnl-about-card p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--soft);
+}
+
+/* --------------------------------------------------------------------------
+   10. TV Kiosk Mode (.ovnl-tv)
+   -------------------------------------------------------------------------- */
+
+.ovnl-root.is-tv .ovnl-top,
+.ovnl-root.is-tv .ovnl-controls,
+.ovnl-root.is-tv .ovnl-legend,
+.ovnl-root.is-tv .ovnl-hello,
+.ovnl-root.is-tv .ovnl-pad,
+.ovnl-root.is-tv .ovnl-panel,
+.ovnl-root.is-tv .ovnl-foot,
+.ovnl-root.is-tv .ovnl-alerts-pop,
+.ovnl-root.is-tv .ovnl-prefsmenu,
+.ovnl-root.is-tv .ovnl-weather-pop {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.ovnl-root .ovnl-tv {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.ovnl-root .ovnl-tv-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.ovnl-root .ovnl-tv-clock {
+  padding: 12px 20px;
+  border-radius: 20px;
+  background: var(--panel);
+  box-shadow: var(--shade);
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.ovnl-root .ovnl-tv-exit {
+  pointer-events: auto;
+  height: 38px;
+  padding: 0 15px;
+  border-radius: var(--pill);
+  background: var(--panel);
+  box-shadow: var(--shade);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.ovnl-root .ovnl-tv-exit:hover {
+  background: var(--raise);
+}
+
+.ovnl-root .ovnl-tv-card {
+  pointer-events: auto;
+  width: min(460px, calc(100vw - 48px));
+  padding: 22px 24px;
+  border-radius: 26px;
+  background: var(--panel);
+  box-shadow: var(--shade);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ovnl-root .ovnl-tv-dest {
+  margin: 0;
+  font-size: 34px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.06;
+  color: var(--text);
+}
+
+.ovnl-root .ovnl-tv-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--soft);
+}
+
+.ovnl-root .ovnl-tv-stats {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.ovnl-root .ovnl-tv-hint {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--soft);
+}
+
+/* --------------------------------------------------------------------------
+   11. Footer Attribution Pill (.ovnl-foot)
+   -------------------------------------------------------------------------- */
+
+.ovnl-root .ovnl-foot {
+  position: fixed;
+  right: var(--gap);
+  bottom: var(--gap);
+  z-index: 22;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: var(--pill);
+  background: var(--panel);
+  box-shadow: var(--shade);
+  color: var(--soft);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  max-width: calc(100vw - 280px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* --------------------------------------------------------------------------
+   12. Pure CSS Monsoon Rain Overlay (.ovnl-rain)
+   -------------------------------------------------------------------------- */
+
+.ovnl-root .ovnl-rain {
+  position: fixed;
+  inset: -12% -12%;
+  z-index: 16;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0.42;
+}
+
+.ovnl-root .ovnl-rain::before,
+.ovnl-root .ovnl-rain::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    repeating-linear-gradient(
+      102deg,
+      rgba(215, 232, 255, 0) 0px,
+      rgba(215, 232, 255, 0) 26px,
+      rgba(215, 232, 255, 0.34) 27px,
+      rgba(215, 232, 255, 0) 28px
+    ),
+    repeating-linear-gradient(
+      102deg,
+      rgba(215, 232, 255, 0) 0px,
+      rgba(215, 232, 255, 0) 58px,
+      rgba(215, 232, 255, 0.24) 59px,
+      rgba(215, 232, 255, 0) 60px
+    );
+  background-size: 240px 260px, 320px 360px;
+  animation: ovnl-rain-fall 0.68s linear infinite;
+  will-change: background-position;
+}
+
+.ovnl-root .ovnl-rain::after {
+  opacity: 0.55;
+  background-size: 190px 210px, 280px 300px;
+  animation-duration: 0.46s;
+  animation-delay: -0.2s;
+}
+
+@keyframes ovnl-rain-fall {
+  from {
+    background-position: 0 0, 0 0;
+  }
+  to {
+    background-position: -58px 260px, -78px 360px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ovnl-root .ovnl-rain::before,
+  .ovnl-root .ovnl-rain::after,
+  .ovnl-root .ovnl-live-dot,
+  .ovnl-root .ovnl-spinner {
+    animation: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   13. Tablet Narrow Desktop Guard
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 1460px) {
+  .ovnl-root .ovnl-controls .ovnl-label-hide-sm {
+    display: none;
+  }
+
+  .ovnl-root .ovnl-controls .ovnl-ctrl-btn {
+    padding: 0 9px;
+  }
+
+  .ovnl-root .ovnl-top {
+    max-width: calc(100vw - 300px);
+    gap: 6px;
+  }
+
+  .ovnl-root .ovnl-brand {
+    padding: 0 11px 0 6px;
+    gap: 7px;
+  }
+
+  .ovnl-root .ovnl-search {
+    width: 215px;
+    min-width: 165px;
+    flex: 1 1 215px;
+  }
+
+  .ovnl-root .ovnl-search kbd {
+    display: none;
+  }
+
+  .ovnl-root .ovnl-go-btn,
+  .ovnl-root .ovnl-go button {
+    padding: 0 10px;
+    font-size: 13px;
+    gap: 5px;
+  }
+}
+
+@media (max-width: 1120px) {
+  .ovnl-root .ovnl-search {
+    width: 200px;
+    min-width: 140px;
+  }
+
+  .ovnl-root .ovnl-top {
+    max-width: calc(100vw - 260px);
+  }
+
+  .ovnl-root .ovnl-hello {
+    width: min(330px, calc(100vw - var(--legend-w) - 188px));
+  }
+
+  .ovnl-root.has-panel .ovnl-hello {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   14. Mobile & Short Viewport Responsiveness
+   Matches OVNL: horizontal #legend pill strip, #pad collapses to compass dial,
+   compact #top icons, bottom-sheet #panel.
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 760px), (max-height: 500px) {
+  .ovnl-root {
+    --gap: 10px;
+    --bar-h: 40px;
+  }
+
+  /* Compact top bar */
+  .ovnl-root .ovnl-top {
+    top: var(--gap);
+    left: var(--gap);
+    right: var(--gap);
+    max-width: calc(100vw - 20px);
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+
+  .ovnl-root .ovnl-brand {
+    padding: 0 10px 0 6px;
+    gap: 6px;
+  }
+
+  .ovnl-root .ovnl-brand-icon,
+  .ovnl-root .ovnl-brand-mark {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+  }
+
+  .ovnl-root .ovnl-brand-word,
+  .ovnl-root .ovnl-brand-name {
+    display: none;
+  }
+
+  .ovnl-root .ovnl-search {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+  }
+
+  .ovnl-root .ovnl-search kbd {
+    display: none;
+  }
+
+  .ovnl-root .ovnl-search-drop {
+    position: fixed;
+    top: calc(var(--gap) + var(--bar-h) + 8px);
+    left: var(--gap);
+    right: var(--gap);
+    width: auto;
+  }
+
+  .ovnl-root .ovnl-go {
+    padding: 3px;
+  }
+
+  .ovnl-root .ovnl-go button {
+    height: 34px;
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+
+  .ovnl-root .ovnl-go .ovnl-label-hide-sm {
+    display: none;
+  }
+
+  /* Compact controls bar tucked below top row */
+  .ovnl-root .ovnl-controls {
+    top: calc(var(--gap) + var(--bar-h) + 8px);
+    right: var(--gap);
+    height: 38px;
+    padding: 3px;
+  }
+
+  .ovnl-root .ovnl-controls button,
+  .ovnl-root .ovnl-ctrl-btn {
+    height: 32px;
+    min-width: 32px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+
+  .ovnl-root .ovnl-controls button.icon-only,
+  .ovnl-root .ovnl-ctrl-btn.icon-only {
+    width: 32px;
+    padding: 0;
+  }
+
+  .ovnl-root .ovnl-weather-pop,
+  .ovnl-root .ovnl-prefsmenu {
+    top: calc(var(--gap) + var(--bar-h) + 52px);
+    right: var(--gap);
+    width: min(290px, calc(100vw - 20px));
+  }
+
+  /* Legend collapses to horizontal scrollable pill strip along bottom */
+  .ovnl-root .ovnl-legend {
+    left: var(--gap);
+    right: var(--gap);
+    bottom: var(--gap);
+    width: auto;
+    padding: 7px 10px;
+    border-radius: var(--pill);
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .ovnl-root .ovnl-legend::-webkit-scrollbar {
+    display: none;
+  }
+
+  .ovnl-root .ovnl-total {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 5px;
+    padding: 0 10px 0 2px;
+    border-bottom: 0;
+    border-right: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+
+  .ovnl-root .ovnl-total-num {
+    font-size: 20px;
+  }
+
+  .ovnl-root .ovnl-total-label,
+  .ovnl-root .ovnl-legend-eyebrow,
+  .ovnl-root .ovnl-delay-key,
+  .ovnl-root .ovnl-jams-note,
+  .ovnl-root .ovnl-only {
+    display: none;
+  }
+
+  .ovnl-root .ovnl-modes {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+    flex-shrink: 0;
+  }
+
+  .ovnl-root .ovnl-mode-row {
+    height: 30px;
+    padding: 0 9px 0 6px;
+    margin: 0;
+    border-radius: var(--pill);
+    background: var(--raise);
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .ovnl-root .ovnl-mode-label {
+    font-size: 12.5px;
+  }
+
+  .ovnl-root .ovnl-mode-count {
+    font-size: 11.5px;
+  }
+
+  .ovnl-root .ovnl-mode-row:hover .ovnl-mode-count {
+    opacity: 1;
+  }
+
+  .ovnl-root .ovnl-legend-foot {
+    flex-direction: row;
+    padding: 0 0 0 8px;
+    border-top: 0;
+    border-left: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+
+  .ovnl-root .ovnl-legend-foot .ovnl-seg {
+    width: auto;
+  }
+
+  /* Camera pad collapses to circular compass dial */
+  .ovnl-root .ovnl-pad,
+  .ovnl-root.has-panel .ovnl-pad {
+    right: var(--gap);
+    bottom: calc(var(--gap) + 56px);
+    width: auto;
+    padding: 0;
+    border-radius: 50%;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .ovnl-root .ovnl-pad .ovnl-seg,
+  .ovnl-root .ovnl-pad-btn,
+  .ovnl-root .ovnl-pad-zoom,
+  .ovnl-root .ovnl-pad-help {
+    display: none;
+  }
+
+  .ovnl-root .ovnl-pad-grid {
+    display: flex;
+  }
+
+  .ovnl-root .ovnl-dial {
+    width: 48px;
+    height: 48px;
+    background: var(--panel);
+    box-shadow: var(--shade);
+    border: 0;
+  }
+
+  /* Welcome card floats cleanly above horizontal legend strip */
+  .ovnl-root .ovnl-hello {
+    left: var(--gap);
+    right: var(--gap);
+    bottom: calc(var(--gap) + 56px);
+    width: auto;
+    max-width: none;
+    padding: 15px 16px;
+    border-radius: 20px;
+  }
+
+  .ovnl-root .ovnl-hello h2 {
+    font-size: 18px;
+  }
+
+  /* Inspector panel becomes a clean bottom sheet */
+  .ovnl-root .ovnl-panel {
+    left: 8px;
+    right: 8px;
+    top: auto;
+    bottom: 8px;
+    width: auto;
+    max-height: 62vh;
+    border-radius: 24px;
+    z-index: 38;
+  }
+
+  .ovnl-root .ovnl-stage {
+    height: 140px;
+    margin-top: -54px;
+    border-radius: 24px 24px 0 0;
+  }
+
+  .ovnl-root .ovnl-dest {
+    font-size: 21px;
+  }
+
+  .ovnl-root .ovnl-tv {
+    padding: 14px;
+  }
+
+  .ovnl-root .ovnl-tv-clock {
+    font-size: 22px;
+    padding: 8px 14px;
+  }
+
+  .ovnl-root .ovnl-tv-card {
+    width: 100%;
+    padding: 16px 18px;
+  }
+
+  .ovnl-root .ovnl-tv-dest {
+    font-size: 24px;
+  }
+
+  .ovnl-root .ovnl-foot {
+    display: none;
+  }
+}
