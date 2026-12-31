@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
+import aircraft from './api/aircraft.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 try {
@@ -36,11 +37,11 @@ const CHALLENGE_SPECS = new Map([
   ['ponda-dudhsagar', { title: 'Ponda to Dudhsagar Ghat Climb', distanceKm: 63.66 }],
 ]);
 
-// Peak theoretical arcade speed in km/h (maxSpeed * boostMult * 3.6)
+// Peak theoretical top speed in km/h (maxSpeed * boostMult * 3.6 + small tolerance)
 const VEHICLE_MAX_KMH = new Map([
-  ['roadster', 530],
-  ['suv', 404],
-  ['scooter', 303],
+  ['roadster', 328],
+  ['suv', 222],
+  ['scooter', 140],
 ]);
 
 function sanitizeDisplayName(raw) {
@@ -124,6 +125,9 @@ app.use((err, _req, res, next) => {
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', app: 'goa-3d' });
 });
+
+// Live ADS-B aircraft around Goa
+app.get('/api/aircraft', aircraft);
 
 app.post('/api/challenges/start', async (req, res) => {
   const user = await requireVerifiedUser(req, res);
@@ -322,6 +326,7 @@ app.use(
     },
   }),
 );
+app.use('/earth', express.static(path.join(distDir, 'earth'), { maxAge: '1d' }));
 app.use(
   express.static(distDir, {
     maxAge: '1h',
@@ -335,6 +340,8 @@ app.use(
 
 app.use((req, res, next) => {
   if (req.method !== 'GET' || req.path.startsWith('/api/')) return next();
+  // A missing map file must be a 404, never the page itself
+  if (req.path.startsWith('/earth/')) return res.sendStatus(404);
   res.setHeader('Cache-Control', 'no-store');
   return res.sendFile(path.join(distDir, 'index.html'), (err) => {
     if (err) next(err);

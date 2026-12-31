@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@vis.gl/react-google-maps": "^1.5.5",
+    "earcut": "^3.3.0",
     "express": "^5.1.0",
     "firebase": "^11.10.0",
     "firebase-admin": "^14.7.0",

@@ -3,9 +3,15 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "rewrites": [
-    { "source": "/((?!data/|models/|draco/|workers/|textures/|assets/|api/).*)", "destination": "/index.html" }
+    { "source": "/((?!data/|earth/|models/|draco/|workers/|textures/|assets/|api/).*)", "destination": "/index.html" }
   ],
   "headers": [
+    {
+      "source": "/earth/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=86400, stale-while-revalidate=2592000" }
+      ]
+    },
     {
       "source": "/data/(.*)",
       "headers": [
