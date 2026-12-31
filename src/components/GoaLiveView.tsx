@@ -11,16 +11,14 @@ import {
   Bike,
   CarFront,
   CloudRain,
-  Compass,
+  Crosshair,
   Eye,
   EyeOff,
-  Globe,
   Info,
-  Layers,
   Map as MapIcon,
+  Maximize2,
   MonitorPlay,
   Moon,
-  Navigation,
   SlidersHorizontal,
   Sun,
   Sunrise,
@@ -79,10 +77,10 @@ const TIME_MODES: Array<{
   label: string;
   icon: typeof Sun;
 }> = [
-  { id: 'live', label: 'Live IST', icon: Compass },
+  { id: 'live', label: 'Live', icon: Sun },
   { id: 'day', label: 'Day', icon: Sun },
-  { id: 'sunset', label: 'Sunset', icon: Sunset },
   { id: 'dawn', label: 'Dawn', icon: Sunrise },
+  { id: 'sunset', label: 'Sunset', icon: Sunset },
   { id: 'night', label: 'Night', icon: Moon },
 ];
 
@@ -445,9 +443,16 @@ export function GoaLiveView({ onSwitchTab, active }: GoaLiveViewProps) {
   const counts = snapshot?.counts ?? EMPTY_COUNTS;
   const totalVehicles = snapshot?.totalVehicles ?? 0;
 
-  const ActiveTimeIcon = prefs.rain
-    ? CloudRain
-    : (TIME_MODES.find((t) => t.id === prefs.timeMode)?.icon ?? Sun);
+  const ActiveTimeIcon = useMemo(() => {
+    if (prefs.rain) return CloudRain;
+    if (prefs.timeMode === 'night') return Moon;
+    if (prefs.timeMode === 'sunset') return Sunset;
+    if (prefs.timeMode === 'dawn') return Sunrise;
+    if (prefs.timeMode === 'day') return Sun;
+    if (nightFactor >= 0.8) return Moon;
+    if (nightFactor >= 0.4) return Sunset;
+    return Sun;
+  }, [nightFactor, prefs.rain, prefs.timeMode]);
 
   const handleTurnOverlayDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (prefs.dragMode !== 'turn' || !selectedVehicle) return;
@@ -643,18 +648,17 @@ export function GoaLiveView({ onSwitchTab, active }: GoaLiveViewProps) {
             className="primary"
             onClick={() => handleRideRandom()}
           >
-            <Navigation size={14} />
             <span>Ride along</span>
           </button>
 
-          <button type="button" onClick={() => onSwitchTab('drive')}>
+          <button id="tab-drive" type="button" onClick={() => onSwitchTab('drive')}>
             <CarFront size={14} />
             <span className="ovnl-label-hide-sm">3D Drive</span>
           </button>
 
-          <button type="button" onClick={() => onSwitchTab('terrain')}>
+          <button id="tab-terrain" type="button" onClick={() => onSwitchTab('terrain')}>
             <MapIcon size={14} />
-            <span className="ovnl-label-hide-sm">Terrain Map</span>
+            <span className="ovnl-label-hide-sm">Terrain</span>
           </button>
 
           <div ref={alertsWrapRef}>
@@ -668,7 +672,6 @@ export function GoaLiveView({ onSwitchTab, active }: GoaLiveViewProps) {
                 setPrefsMenuOpen(false);
               }}
             >
-              <AlertTriangle size={14} />
               <span className="ovnl-label-hide-sm">Alerts</span>
               {alerts.length > 0 ? (
                 <span
@@ -740,7 +743,6 @@ export function GoaLiveView({ onSwitchTab, active }: GoaLiveViewProps) {
           onClick={() => updatePrefs({ realistic: !prefs.realistic })}
           title="Toggle satellite imagery + realistic 3D vs matte vector map"
         >
-          <Layers size={14} />
           <span>Realistic</span>
         </button>
 
@@ -757,7 +759,7 @@ export function GoaLiveView({ onSwitchTab, active }: GoaLiveViewProps) {
             setAlertsOpen(false);
           }}
         >
-          <ActiveTimeIcon size={15} />
+          <ActiveTimeIcon size={17} />
         </button>
 
         {timeMenuOpen ? (
@@ -765,7 +767,6 @@ export function GoaLiveView({ onSwitchTab, active }: GoaLiveViewProps) {
             <div className="ovnl-pop-title">Sky &amp; time</div>
             <div className="ovnl-time-grid">
               {TIME_MODES.map((tm) => {
-                const Icon = tm.icon;
                 const activeMode = prefs.timeMode === tm.id;
                 return (
                   <button
@@ -775,7 +776,6 @@ export function GoaLiveView({ onSwitchTab, active }: GoaLiveViewProps) {
                     aria-pressed={activeMode}
                     onClick={() => updatePrefs({ timeMode: tm.id })}
                   >
-                    <Icon size={12} />
                     <span>{tm.label}</span>
                   </button>
                 );
@@ -800,13 +800,11 @@ export function GoaLiveView({ onSwitchTab, active }: GoaLiveViewProps) {
           </div>
         ) : null}
 
-        <span className="ovnl-ctrl-sep" aria-hidden="true" />
-
         <button
           type="button"
           className="ovnl-ctrl-btn"
           aria-label={`Switch to ${prefs.is3D ? '2D' : '3D'} view`}
-          aria-pressed={prefs.is3D}
+          aria-pressed={false}
           title={prefs.is3D ? 'Switch to 2D (2)' : 'Switch to 3D (3)'}
           onClick={() => {
             const next3D = !prefs.is3D;
@@ -819,20 +817,20 @@ export function GoaLiveView({ onSwitchTab, active }: GoaLiveViewProps) {
 
         <button
           type="button"
-          className="ovnl-ctrl-btn"
-          title="Frame all of Goa"
+          className="ovnl-ctrl-btn icon-only"
+          aria-label="Frame all of Goa"
+          title="Whole Goa"
           onClick={() => {
             engineRef.current?.followVehicle(null);
             engineRef.current?.fitWholeGoa();
           }}
         >
-          <Globe size={14} />
-          <span className="ovnl-label-hide-sm">Whole Goa</span>
+          <Maximize2 size={15} />
         </button>
 
         <button
           type="button"
-          className="ovnl-ctrl-btn"
+          className="ovnl-ctrl-btn icon-only"
           aria-label="Center on Panaji"
           title="Center on Panaji waterfront"
           onClick={() => {
@@ -840,8 +838,7 @@ export function GoaLiveView({ onSwitchTab, active }: GoaLiveViewProps) {
             engineRef.current?.flyTo(15.5005, 73.833, 15.3, prefs.is3D ? 60 : 0, -28);
           }}
         >
-          <Compass size={15} />
-          <span className="ovnl-label-hide-sm">Panaji</span>
+          <Crosshair size={16} />
         </button>
 
         <button
@@ -857,7 +854,7 @@ export function GoaLiveView({ onSwitchTab, active }: GoaLiveViewProps) {
             setAlertsOpen(false);
           }}
         >
-          <SlidersHorizontal size={15} />
+          <SlidersHorizontal size={16} />
         </button>
 
         {prefsMenuOpen ? (
@@ -1082,10 +1079,14 @@ export function GoaLiveView({ onSwitchTab, active }: GoaLiveViewProps) {
 
       {/* Bottom-right attribution pill */}
       <footer className="ovnl-foot">
-        <span>
-          © OpenStreetMap · OpenFreeMap · Esri · AWS Terrain · Simulated Goa
-          timetable
-        </span>
+        <span>Goa Live · © OpenStreetMap · OpenFreeMap · Esri</span>
+        <button
+          type="button"
+          className="ovnl-foot-btn"
+          onClick={() => setAboutOpen(true)}
+        >
+          more sources
+        </button>
       </footer>
 
       {/* Floating button to restore UI when hidden via H */}

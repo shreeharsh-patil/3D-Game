@@ -26,11 +26,14 @@ function isLightTextNeeded(hex: string): boolean {
 function scoreEntry(entry: SearchEntry, q: string): number {
   const label = entry.label.toLowerCase();
   const sub = entry.sublabel.toLowerCase();
-  if (label === q) return 100;
-  if (label.startsWith(q)) return 85;
-  if (sub.startsWith(q)) return 70;
-  if (label.includes(q)) return 55;
-  if (sub.includes(q)) return 35;
+  // Prefer landmarks/stations over generic moving buses when both match a place query
+  const kindBoost =
+    entry.kind === 'place' ? 3 : entry.kind === 'station' ? 2 : entry.kind === 'route' ? 1 : 0;
+  if (label === q) return 100 + kindBoost;
+  if (label.startsWith(q)) return 85 + kindBoost;
+  if (label.includes(q)) return 65 + kindBoost;
+  if (sub.startsWith(q)) return 45 + kindBoost;
+  if (sub.includes(q)) return 25 + kindBoost;
   return -1;
 }
 
@@ -49,37 +52,47 @@ export function TransitSearch({
   const groups = useMemo<SearchGroup[]>(() => {
     const q = query.trim().toLowerCase();
 
-    const pool = q
+    const scoredPool = q
       ? entries
           .map((entry) => ({ entry, score: scoreEntry(entry, q) }))
           .filter((item) => item.score >= 0)
           .sort((a, b) => b.score - a.score)
-          .map((item) => item.entry)
-      : entries;
+      : entries.map((entry) => ({ entry, score: 0 }));
 
-    const vehicles = pool.filter((e) => e.kind === 'vehicle').slice(0, q ? 6 : 5);
-    const stations = pool.filter((e) => e.kind === 'station').slice(0, q ? 5 : 4);
-    const routesAndPlaces = pool
-      .filter((e) => e.kind === 'route' || e.kind === 'place')
+    const vehicles = scoredPool.filter((e) => e.entry.kind === 'vehicle').slice(0, q ? 6 : 5);
+    const stations = scoredPool.filter((e) => e.entry.kind === 'station').slice(0, q ? 5 : 4);
+    const routesAndPlaces = scoredPool
+      .filter((e) => e.entry.kind === 'route' || e.entry.kind === 'place')
       .slice(0, q ? 5 : 4);
 
-    const out: SearchGroup[] = [];
+    const out: Array<SearchGroup & { topScore: number }> = [];
     if (vehicles.length > 0) {
-      out.push({ key: 'vehicles', title: 'Live Vehicles', items: vehicles });
+      out.push({
+        key: 'vehicles',
+        title: 'Live Vehicles',
+        items: vehicles.map((e) => e.entry),
+        topScore: vehicles[0].score,
+      });
     }
     if (stations.length > 0) {
       out.push({
         key: 'stations',
         title: 'Stations & Terminals',
-        items: stations,
+        items: stations.map((e) => e.entry),
+        topScore: stations[0].score,
       });
     }
     if (routesAndPlaces.length > 0) {
       out.push({
         key: 'places',
         title: 'Routes & Landmarks',
-        items: routesAndPlaces,
+        items: routesAndPlaces.map((e) => e.entry),
+        topScore: routesAndPlaces[0].score,
       });
+    }
+    if (q) {
+      // Tie-break exact/prefix matches ahead of substring matches across groups
+      out.sort((a, b) => b.topScore - a.topScore);
     }
     return out;
   }, [entries, query]);
@@ -172,7 +185,7 @@ export function TransitSearch({
           ref={inputRef}
           type="text"
           value={query}
-          placeholder="Search station, stop, bus, ferry or flight"
+          placeholder="Search station, stop, line or flight"
           aria-label="Search Goa stations, stops, vehicles, routes, or landmarks"
           aria-expanded={open}
           aria-controls="ovnl-search-listbox"

@@ -163,12 +163,16 @@ function safeDisplayName(user: User): string {
   return Array.from(raw).slice(0, 40).join('');
 }
 
-export function App() {
+/** onExit: set when the app is opened from the Earth map; its Live tab then leads back there. */
+export function App({ initialTab = 'live', onExit }: { initialTab?: ActiveTab; onExit?: () => void } = {}) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GoaRealEngine | null>(null);
+  const pendingDriveAtRef = useRef<{ lat: number; lon: number; label: string } | null>(null);
 
   const [hud, setHud] = useState<GameHudState>(INITIAL_HUD);
-  const [activeTab, setActiveTab] = useState<ActiveTab>('live');
+  const hudReadyRef = useRef(false);
+  hudReadyRef.current = hud.ready;
+  const [activeTab, setActiveTab] = useState<ActiveTab>(initialTab);
   const [driveMounted, setDriveMounted] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -216,8 +220,9 @@ export function App() {
     normalizeLocalhostForAuth();
   }, []);
 
-  // Public leaderboard listener (bounded limit 25 matching firestore.rules)
+  // Public leaderboard listener (bounded limit 25 matching firestore.rules; only while on 3D Drive tab)
   useEffect(() => {
+    if (activeTab !== 'drive') return;
     const q = query(collection(db, 'runs'), orderBy('timeMs', 'asc'), limit(25));
     const unsub = onSnapshot(
       q,
@@ -227,11 +232,13 @@ export function App() {
         );
       },
       (err) => {
-        console.warn('Leaderboard listener error:', err.message);
+        if (err.code !== 'permission-denied') {
+          console.warn('Leaderboard listener error:', err.message);
+        }
       },
     );
     return () => unsub();
-  }, []);
+  }, [activeTab]);
 
   // Authenticated-only listeners for saved routes & player progress
   useEffect(() => {
@@ -327,7 +334,16 @@ export function App() {
   useEffect(() => {
     if (!driveMounted || !stageRef.current || engineRef.current) return;
     const engine = new GoaRealEngine(stageRef.current, {
-      onHud: (next) => setHud(next),
+      onHud: (next) => {
+        setHud(next);
+        if (next.ready && pendingDriveAtRef.current) {
+          const target = pendingDriveAtRef.current;
+          pendingDriveAtRef.current = null;
+          window.setTimeout(() => {
+            engine.teleportLatLon(target.lat, target.lon, target.label);
+          }, 0);
+        }
+      },
       onChallengeFinish: (status, vehicle) => {
         setRunError(null);
         setFinishedRun({ status, vehicle });
@@ -516,7 +532,19 @@ export function App() {
         <GoaLiveView active={activeTab === 'live'} onSwitchTab={setActiveTab} />
       )}
 
-      {activeTab === 'terrain' && <GoogleMapsTerrainTab />}
+      {activeTab === 'terrain' && (
+        <GoogleMapsTerrainTab
+          onDriveAt={(lat, lon, label) => {
+            setActiveTab('drive');
+            if (engineRef.current && hudReadyRef.current) {
+              engineRef.current.teleportLatLon(lat, lon, label);
+            } else {
+              pendingDriveAtRef.current = { lat, lon, label };
+              setDriveMounted(true);
+            }
+          }}
+        />
+      )}
 
       {activeTab !== 'live' && (
       <header className="topbar">
@@ -531,9 +559,9 @@ export function App() {
               role="tab"
               aria-selected={false}
               className="pill-btn"
-              onClick={() => setActiveTab('live')}
+              onClick={() => (onExit ? onExit() : setActiveTab('live'))}
             >
-              <Radio size={14} /> Live 3D
+              <Radio size={14} /> {onExit ? 'Back to map' : 'Live 3D'}
             </button>
             <button
               id="tab-drive"
@@ -797,7 +825,7 @@ export function App() {
             </div>
 
             <div className="hud-submetrics glass-panel">
-              <span>{hud.totalDistanceKm.toFixed(1)} km</span>
+              <span>{hud.totalDistanceKm < 10 ? hud.totalDistanceKm.toFixed(2) : hud.totalDistanceKm.toFixed(1)} km</span>
               <span>· {hud.discoveredIds.length}/{landmarks.length} spots</span>
               <span>· {(hud.majorRoadCount + hud.minorRoadCount).toLocaleString()} roads</span>
               <span>· {hud.fps} fps</span>
@@ -911,6 +939,7 @@ export function App() {
             <div className="touch-pad">
               <button
                 className="touch-btn"
+                aria-label="Steer left"
                 onPointerDown={() => engineRef.current?.setTouchInput({ steer: 1 })}
                 onPointerUp={() => engineRef.current?.setTouchInput({ steer: 0 })}
                 onPointerLeave={() => engineRef.current?.setTouchInput({ steer: 0 })}
@@ -919,6 +948,7 @@ export function App() {
               </button>
               <button
                 className="touch-btn"
+                aria-label="Steer right"
                 onPointerDown={() => engineRef.current?.setTouchInput({ steer: -1 })}
                 onPointerUp={() => engineRef.current?.setTouchInput({ steer: 0 })}
                 onPointerLeave={() => engineRef.current?.setTouchInput({ steer: 0 })}
@@ -928,7 +958,17 @@ export function App() {
             </div>
             <div className="touch-pad">
               <button
+                className="touch-btn touch-btn-drift"
+                aria-label="Handbrake drift"
+                onPointerDown={() => engineRef.current?.setTouchInput({ brake: true })}
+                onPointerUp={() => engineRef.current?.setTouchInput({ brake: false })}
+                onPointerLeave={() => engineRef.current?.setTouchInput({ brake: false })}
+              >
+                ⏣
+              </button>
+              <button
                 className="touch-btn"
+                aria-label="Reverse"
                 onPointerDown={() => engineRef.current?.setTouchInput({ throttle: -1 })}
                 onPointerUp={() => engineRef.current?.setTouchInput({ throttle: 0 })}
                 onPointerLeave={() => engineRef.current?.setTouchInput({ throttle: 0 })}
@@ -937,6 +977,7 @@ export function App() {
               </button>
               <button
                 className="touch-btn"
+                aria-label="Accelerate and boost"
                 onPointerDown={() => engineRef.current?.setTouchInput({ throttle: 1, boost: true })}
                 onPointerUp={() => engineRef.current?.setTouchInput({ throttle: 0, boost: false })}
                 onPointerLeave={() => engineRef.current?.setTouchInput({ throttle: 0, boost: false })}

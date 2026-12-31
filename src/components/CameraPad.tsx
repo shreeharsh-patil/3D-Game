@@ -7,6 +7,8 @@ import {
   HelpCircle,
   Minus,
   Plus,
+  RotateCcw,
+  RotateCw,
 } from 'lucide-react';
 
 export interface CameraPadProps {
@@ -171,7 +173,7 @@ export function CameraPad({
           onPointerLeave={stopRepeat}
           onPointerCancel={stopRepeat}
         >
-          <ChevronLeft size={15} />
+          {dragMode === 'turn' ? <RotateCcw size={15} /> : <ChevronLeft size={16} />}
         </button>
 
         <button
@@ -189,10 +191,8 @@ export function CameraPad({
             style={{ '--bearing': `${-bearingDeg}deg` } as CSSProperties}
             aria-hidden="true"
           >
-            <span className="ovnl-dial-arrow" />
-          </span>
-          <span className="ovnl-dial-n" aria-hidden="true">
-            N
+            <span className="ovnl-dial-n">N</span>
+            <span className="ovnl-dial-tick" />
           </span>
         </button>
 
@@ -206,7 +206,7 @@ export function CameraPad({
           onPointerLeave={stopRepeat}
           onPointerCancel={stopRepeat}
         >
-          <ChevronRight size={15} />
+          {dragMode === 'turn' ? <RotateCw size={15} /> : <ChevronRight size={16} />}
         </button>
 
         <button

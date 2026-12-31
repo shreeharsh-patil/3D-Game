@@ -854,14 +854,20 @@ body,
 }
 
 .hud-keyhints {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 10px;
   font-size: 10.5px;
-  color: rgba(235, 226, 210, 0.66);
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
-  padding-left: 4px;
+  color: rgba(244, 238, 226, 0.88);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(10, 22, 30, 0.72);
+  border: 1px solid rgba(236, 224, 204, 0.16);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   pointer-events: none;
+  width: fit-content;
 }
 
 .hud-keyhints kbd {
@@ -1464,8 +1470,238 @@ body,
 }
 
 .maplibregl-ctrl-bottom-right {
-  bottom: 224px !important;
-  right: 12px !important;
+  bottom: 16px !important;
+  right: 196px !important;
+}
+
+.terrain-atlas-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.terrain-atlas-map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.terrain-atlas-shell .maplibregl-ctrl-bottom-right {
+  right: 14px !important;
+  bottom: 14px !important;
+}
+
+.terrain-atlas-shell .gmaps-toolbar {
+  bottom: 52px;
+}
+
+.terrain-atlas-readout {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  z-index: 26;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+}
+
+.terrain-atlas-readout strong {
+  color: var(--teal);
+  font-family: var(--font-display);
+}
+
+.terrain-atlas-card {
+  position: fixed;
+  bottom: 58px;
+  left: 16px;
+  z-index: 27;
+  width: min(320px, calc(100vw - 32px));
+  padding: 14px 16px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.terrain-atlas-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.terrain-atlas-card h3 {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 800;
+  margin-top: 2px;
+}
+
+.terrain-atlas-badge {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--amber);
+}
+
+.terrain-atlas-card p {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.terrain-atlas-cta {
+  width: fit-content;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+}
+
+.touch-btn-drift {
+  background: rgba(245, 158, 11, 0.24) !important;
+  border-color: rgba(245, 158, 11, 0.55) !important;
+  color: #fde68a !important;
+}
+
+@media (max-width: 720px) {
+  .topbar {
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .topbar-group {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 6px;
+  }
+  .topbar-group::-webkit-scrollbar {
+    display: none;
+  }
+  .brand-chip {
+    padding: 6px 10px;
+    font-size: 12px;
+    flex-shrink: 0;
+  }
+  .pill-btn {
+    padding: 5px 9px;
+    font-size: 11.5px;
+  }
+  .action-chip,
+  .auth-chip {
+    padding: 5px 9px;
+    font-size: 11.5px;
+    flex-shrink: 0;
+  }
+  .hud-location {
+    top: 90px;
+    left: 10px;
+    max-width: 52vw;
+    padding: 6px 10px;
+  }
+  .hud-compass {
+    top: 90px;
+    right: 10px;
+    width: 41vw;
+    min-width: 132px;
+    height: 30px;
+  }
+  .hud-bottom-left {
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    max-width: none;
+    gap: 6px;
+  }
+  .speedometer {
+    min-width: 0;
+    width: fit-content;
+    max-width: calc(100vw - 118px);
+    padding: 7px 10px;
+  }
+  .hud-submetrics {
+    width: fit-content;
+    font-size: 10px;
+    padding: 4px 8px;
+  }
+  .dock-row {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 6px;
+    padding-bottom: 2px;
+  }
+  .dock-row::-webkit-scrollbar {
+    display: none;
+  }
+  .dock-pill {
+    flex-shrink: 0;
+  }
+  .minimap-shell {
+    bottom: 148px;
+    right: 10px;
+    padding: 3px;
+  }
+  .minimap-canvas {
+    width: 86px;
+    height: 114px;
+  }
+  .touch-controls {
+    bottom: 274px;
+    left: 10px;
+    right: 10px;
+  }
+  .touch-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+  }
+  .maplibregl-ctrl-bottom-right {
+    bottom: 148px !important;
+    right: 104px !important;
+  }
+  .maplibregl-ctrl-attrib {
+    padding: 0 !important;
+    min-height: 24px !important;
+  }
+  .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-inner {
+    display: none !important;
+  }
+  .maplibregl-ctrl-attrib:focus-within .maplibregl-ctrl-attrib-inner {
+    display: block !important;
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    bottom: 328px;
+    background: rgba(10, 22, 30, 0.92);
+    padding: 6px 10px;
+    border-radius: 10px;
+    font-size: 10px;
+  }
+  .terrain-atlas-shell .gmaps-toolbar {
+    bottom: 56px;
+    max-width: calc(100vw - 20px);
+    overflow-x: auto;
+    flex-wrap: nowrap;
+  }
+  .terrain-atlas-shell .maplibregl-ctrl-bottom-right {
+    bottom: 12px !important;
+    right: 12px !important;
+  }
 }
 
 .maplibregl-ctrl-attrib {

@@ -105,23 +105,23 @@ export function VehicleStageCanvas({
     renderer.setClearColor(0x000000, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.1;
+    renderer.toneMappingExposure = 0.96;
 
     const scene = new THREE.Scene();
 
-    // Soft studio lighting rig that separates silhouettes on dark & light panels.
-    const hemi = new THREE.HemisphereLight(0xf6f9ff, 0x3b3732, 1.35);
+    // Balanced studio lighting rig that avoids blown-out roofs on dark & light panels.
+    const hemi = new THREE.HemisphereLight(0xf3f6fc, 0x3b3732, 0.92);
     scene.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xfff4e2, 2.35);
+    const key = new THREE.DirectionalLight(0xfff4e0, 1.72);
     key.position.set(14, 18, 16);
     scene.add(key);
 
-    const fill = new THREE.DirectionalLight(0xa3c8ff, 0.9);
+    const fill = new THREE.DirectionalLight(0xa6caf7, 0.72);
     fill.position.set(-16, 8, 10);
     scene.add(fill);
 
-    const rim = new THREE.DirectionalLight(0xffffff, 1.25);
+    const rim = new THREE.DirectionalLight(0xffffff, 0.95);
     rim.position.set(-8, 11, -18);
     scene.add(rim);
 
@@ -182,13 +182,12 @@ export function VehicleStageCanvas({
       const aspect = Math.max(camera.aspect, 1.15);
       const vFov = THREE.MathUtils.degToRad(camera.fov);
       const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
-      const footprint = Math.max(size.z * 0.86, size.x * 0.92, 1.8);
-      const vertHeight = Math.max(size.y + hoverOffset, 1.2);
-      const distH = (footprint * 0.58) / Math.tan(hFov / 2);
-      const distV = (vertHeight * 0.72) / Math.tan(vFov / 2);
-      const modeBoost = mode === 'train' ? 1.02 : mode === 'plane' ? 1.05 : 1.16;
-      baseRadiusRef.current = Math.max(distH, distV) * modeBoost;
-      targetYRef.current = (size.y * 0.46) + hoverOffset * 0.72;
+      const halfDiag = Math.max(size.length() * 0.5, 1.4);
+      const distH = halfDiag / Math.sin(hFov / 2);
+      const distV = (Math.max(size.y, size.z * 0.36, 1.4) * 0.62) / Math.sin(vFov / 2);
+      const modeBoost = mode === 'train' ? 1.08 : mode === 'plane' ? 1.12 : mode === 'ship' ? 1.14 : 1.18;
+      baseRadiusRef.current = Math.max(distH * 0.94, distV) * modeBoost;
+      targetYRef.current = size.y * 0.40 + hoverOffset * 0.6;
     };
 
     const resize = () => {
@@ -344,27 +343,13 @@ export function VehicleStageCanvas({
       ) : (
         <canvas ref={canvasRef} />
       )}
-      <span className="ovnl-stage-hint" aria-hidden="true">
-        {paused ? 'Paused · Space to spin' : 'Drag to rotate'}
-      </span>
       <button
         type="button"
+        className="ovnl-stage-pause"
         onClick={() => setPaused((prev) => !prev)}
         title={paused ? 'Resume turntable (Space)' : 'Pause turntable (Space)'}
         aria-label={paused ? 'Resume preview rotation' : 'Pause preview rotation'}
         aria-pressed={paused}
-        style={{
-          position: 'absolute',
-          left: 12,
-          bottom: 10,
-          zIndex: 6,
-          width: 24,
-          height: 24,
-          borderRadius: '50%',
-          background: 'var(--raise)',
-          color: 'var(--text)',
-          boxShadow: '0 1px 4px rgba(0,0,0,0.28)',
-        }}
       >
         {paused ? <Play size={11} /> : <Pause size={11} />}
       </button>

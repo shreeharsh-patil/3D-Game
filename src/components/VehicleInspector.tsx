@@ -1,16 +1,12 @@
-import { useState, type CSSProperties } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import {
   AlertTriangle,
   Check,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
-  Eye,
   MonitorPlay,
-  Navigation,
-  Orbit,
   Share2,
-  SquareArrowOutUpRight,
-  Video,
   X,
 } from 'lucide-react';
 import type { FollowCameraMode, LiveVehicle } from '../types/transit';
@@ -28,18 +24,36 @@ export interface VehicleInspectorProps {
   onNotify?: (msg: string) => void;
 }
 
-const CAMERA_PRESETS: Array<{
-  id: FollowCameraMode;
-  label: string;
-  icon: typeof Video;
-}> = [
-  { id: 'behind', label: 'Behind', icon: Navigation },
-  { id: 'side', label: 'Side', icon: SquareArrowOutUpRight },
-  { id: 'front', label: 'Front', icon: Eye },
-  { id: 'above', label: 'Above', icon: MonitorPlay },
-  { id: 'circle', label: 'Circle', icon: Orbit },
-  { id: 'cab', label: 'Cab', icon: Video },
+const CAMERA_PRESETS: Array<{ id: FollowCameraMode; label: string }> = [
+  { id: 'behind', label: 'Behind' },
+  { id: 'side', label: 'Side' },
+  { id: 'front', label: 'Front' },
+  { id: 'above', label: 'Above' },
+  { id: 'circle', label: 'Circle' },
+  { id: 'cab', label: 'Cab' },
 ];
+
+const COMPASS_DIR_MAP: Record<string, string> = {
+  N: 'Northbound',
+  S: 'Southbound',
+  E: 'Eastbound',
+  W: 'Westbound',
+};
+
+function formatPlatformSub(raw: string, mode: LiveVehicle['mode']): string {
+  const v = (raw || '').trim();
+  if (!v) return '';
+  if (COMPASS_DIR_MAP[v]) return COMPASS_DIR_MAP[v];
+  if (/^\d+$/.test(v)) return mode === 'train' ? `Platform ${v}` : `Bay ${v}`;
+  return v;
+}
+
+function formatPlatformBadge(raw: string, mode: LiveVehicle['mode']): string {
+  const v = (raw || '').trim();
+  if (!v || COMPASS_DIR_MAP[v]) return '';
+  if (/^\d+$/.test(v)) return mode === 'train' ? `P${v}` : `B${v}`;
+  return v;
+}
 
 function isLightTextNeeded(hex: string): boolean {
   const clean = hex.replace('#', '');
@@ -84,11 +98,27 @@ export function VehicleInspector({
   onNotify,
 }: VehicleInspectorProps) {
   const [copied, setCopied] = useState(false);
-  const [alertOpen, setAlertOpen] = useState(true);
+  const [alertOpen, setAlertOpen] = useState(false);
+  const [showEarlier, setShowEarlier] = useState(false);
 
   const lightText = isLightTextNeeded(displayColor);
   const delayStatus = getDelayStatus(vehicle.delayMin);
   const progressPct = Math.max(0, Math.min(100, vehicle.progress * 100));
+  const nextPlatformText = formatPlatformSub(vehicle.nextPlatform, vehicle.mode);
+  const firstStopTime = vehicle.stops[0]?.expectedTime ?? '';
+  const lastStopTime = vehicle.stops[vehicle.stops.length - 1]?.expectedTime ?? '';
+
+  const { earlierStops, remainingStops } = useMemo(() => {
+    const passed = vehicle.stops.filter((s) => s.status === 'passed');
+    const rest = vehicle.stops.filter((s) => s.status !== 'passed');
+    if (passed.length <= 1) {
+      return { earlierStops: [], remainingStops: vehicle.stops };
+    }
+    return {
+      earlierStops: passed.slice(0, passed.length - 1),
+      remainingStops: [passed[passed.length - 1], ...rest],
+    };
+  }, [vehicle.stops]);
 
   const handleShare = async () => {
     const shareUrl = `${window.location.origin}${window.location.pathname}#trip=${encodeURIComponent(vehicle.id)}`;
@@ -170,40 +200,12 @@ export function VehicleInspector({
 
           <h2 className="ovnl-dest">To {vehicle.destination}</h2>
           <div className="ovnl-subline">
-            Next: {vehicle.nextStopName}
-            {vehicle.nextPlatform ? ` · ${vehicle.nextPlatform}` : ''}
+            Next stop: {vehicle.nextStopName}
+            {nextPlatformText ? ` · ${nextPlatformText}` : ''}
           </div>
         </div>
 
-        <div className="ovnl-facts">
-          <div className="ovnl-fact">
-            <span className="ovnl-fact-label">Speed</span>
-            <strong className="ovnl-fact-value">
-              {vehicle.speedKmh <= 1
-                ? 'At stop'
-                : `${Math.round(vehicle.speedKmh)} km/h`}
-            </strong>
-            <span className="ovnl-fact-sub">
-              {vehicle.altM > 20 ? `${Math.round(vehicle.altM)} m alt` : vehicle.origin}
-            </span>
-          </div>
-          <div className="ovnl-fact">
-            <span className="ovnl-fact-label">Next stop</span>
-            <strong className="ovnl-fact-value">{vehicle.nextStopTime}</strong>
-            <span className="ovnl-fact-sub">
-              {vehicle.nextPlatform || vehicle.nextStopName}
-            </span>
-          </div>
-          <div className="ovnl-fact">
-            <span className="ovnl-fact-label">Timetable</span>
-            <strong className={`ovnl-fact-value ${delayStatus.className}`}>
-              {delayStatus.label}
-            </strong>
-            <span className="ovnl-fact-sub">{delayStatus.sub}</span>
-          </div>
-        </div>
-
-        {/* 60-tick horizontal journey progress ruler */}
+        {/* OVNL 60-tick horizontal journey progress ruler */}
         <div>
           <div
             className="ovnl-ruler"
@@ -212,13 +214,9 @@ export function VehicleInspector({
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round(progressPct)}
+            style={{ '--at': `${progressPct}%` } as CSSProperties}
           >
-            <div className="ovnl-ruler-track">
-              <div
-                className="ovnl-ruler-fill"
-                style={{ width: `${progressPct}%`, background: displayColor }}
-              />
-            </div>
+            <div className="ovnl-ruler-done" aria-hidden="true" />
             {vehicle.stops.map((stop, idx) => {
               const pct = Math.max(0, Math.min(100, stop.fraction * 100));
               return (
@@ -226,7 +224,7 @@ export function VehicleInspector({
                   key={`${stop.name}-${idx}`}
                   className={stop.status === 'passed' ? 'is-passed' : undefined}
                   style={{ left: `${pct}%`, cursor: onFlyToStop ? 'pointer' : undefined }}
-                  title={`${stop.name} · ${stop.expectedTime}${stop.platform ? ` (${stop.platform})` : ''}`}
+                  title={`${stop.name} · ${stop.expectedTime}${formatPlatformSub(stop.platform, vehicle.mode) ? ` (${formatPlatformSub(stop.platform, vehicle.mode)})` : ''}`}
                   onClick={() => onFlyToStop?.(stop.lat, stop.lon)}
                 />
               );
@@ -237,9 +235,35 @@ export function VehicleInspector({
             />
           </div>
           <div className="ovnl-ruler-labels">
-            <span>{vehicle.origin}</span>
-            <span>{Math.round(progressPct)}%</span>
-            <span>{vehicle.destination}</span>
+            <span>
+              {vehicle.origin}
+              {firstStopTime ? `  ${firstStopTime}` : ''}
+            </span>
+            <span>
+              {vehicle.destination}
+              {lastStopTime ? `  ${lastStopTime}` : ''}
+            </span>
+          </div>
+        </div>
+
+        <div className="ovnl-facts">
+          <div className="ovnl-fact">
+            <strong className="ovnl-fact-value">
+              {vehicle.speedKmh <= 1
+                ? 'At stop'
+                : `${Math.round(vehicle.speedKmh)} km/h`}
+            </strong>
+            <span className="ovnl-fact-label">Speed</span>
+          </div>
+          <div className="ovnl-fact">
+            <strong className="ovnl-fact-value">{vehicle.nextStopTime}</strong>
+            <span className="ovnl-fact-label">Next stop</span>
+          </div>
+          <div className="ovnl-fact">
+            <strong className={`ovnl-fact-value ${delayStatus.className}`}>
+              {delayStatus.label}
+            </strong>
+            <span className="ovnl-fact-label">Delay</span>
           </div>
         </div>
 
@@ -251,36 +275,41 @@ export function VehicleInspector({
           >
             Stop following
           </button>
-          <button type="button" onClick={handleShare}>
-            {copied ? <Check size={13} /> : <Share2 size={13} />}
-            <span>{copied ? 'Copied' : 'Share'}</span>
+          <button
+            type="button"
+            className="ovnl-icon-act"
+            onClick={handleShare}
+            aria-label={copied ? 'Link copied' : 'Share vehicle link'}
+            title={copied ? 'Copied' : 'Share link'}
+          >
+            {copied ? <Check size={16} /> : <Share2 size={16} />}
           </button>
-          <button type="button" onClick={onToggleTvMode}>
-            <MonitorPlay size={13} />
-            <span>TV view</span>
+          <button
+            type="button"
+            className="ovnl-icon-act"
+            onClick={onToggleTvMode}
+            aria-label="Open TV view"
+            title="TV view"
+          >
+            <MonitorPlay size={16} />
           </button>
         </div>
 
-        <div>
-          <div className="ovnl-section-label">Camera angle</div>
-          <div className="ovnl-cams" role="group" aria-label="Camera position presets">
-            {CAMERA_PRESETS.map((preset) => {
-              const Icon = preset.icon;
-              const active = followCamera === preset.id;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  aria-pressed={active}
-                  className={active ? 'is-active' : undefined}
-                  onClick={() => onSelectCamera(preset.id)}
-                >
-                  <Icon size={12} />
-                  <span>{preset.label}</span>
-                </button>
-              );
-            })}
-          </div>
+        <div className="ovnl-cams" role="group" aria-label="Camera position presets">
+          {CAMERA_PRESETS.map((preset) => {
+            const active = followCamera === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                aria-pressed={active}
+                className={active ? 'is-active' : undefined}
+                onClick={() => onSelectCamera(preset.id)}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
         </div>
 
         {vehicle.alertText ? (
@@ -292,11 +321,11 @@ export function VehicleInspector({
               style={{
                 width: '100%',
                 justifyContent: 'space-between',
-                fontWeight: 700,
-                fontSize: 12.5,
+                fontWeight: 650,
+                fontSize: 13.5,
               }}
             >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
                 <AlertTriangle size={14} />
                 Service advisory
               </span>
@@ -307,35 +336,54 @@ export function VehicleInspector({
         ) : null}
 
         {vehicle.stops.length > 0 ? (
-          <div>
-            <div className="ovnl-section-label">Stops &amp; timetable</div>
+          <div className="ovnl-stops-wrap">
+            <div className="ovnl-stops-head">
+              <span className="ovnl-section-label">Stops</span>
+            </div>
+            {earlierStops.length > 0 ? (
+              <button
+                type="button"
+                className="ovnl-earlier-toggle"
+                onClick={() => setShowEarlier((prev) => !prev)}
+              >
+                {showEarlier ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                <span>
+                  {showEarlier
+                    ? `Hide ${earlierStops.length} earlier stops`
+                    : `${earlierStops.length} earlier ${earlierStops.length === 1 ? 'stop' : 'stops'}`}
+                </span>
+              </button>
+            ) : null}
             <div className="ovnl-stops" style={{ '--c': displayColor } as CSSProperties}>
-              {vehicle.stops.map((stop, idx) => (
-                <div
-                  key={`${stop.name}-${idx}`}
-                  className={`ovnl-stop is-${stop.status}`}
-                  style={{ cursor: onFlyToStop ? 'pointer' : undefined }}
-                  onClick={() => onFlyToStop?.(stop.lat, stop.lon)}
-                >
-                  <span className="ovnl-stop-time">
-                    <span>{stop.expectedTime}</span>
-                    {stop.delayMin > 0 ? (
-                      <small className={stop.delayMin >= 5 ? 'is-vlate' : 'is-late'}>
-                        +{stop.delayMin}
-                      </small>
-                    ) : null}
-                  </span>
-                  <span className="ovnl-stop-node" aria-hidden="true">
-                    <span className="ovnl-stop-dot" />
-                  </span>
-                  <span className="ovnl-stop-name">{stop.name}</span>
-                  {stop.platform ? (
-                    <span className="ovnl-platform">{stop.platform}</span>
-                  ) : (
-                    <span />
-                  )}
-                </div>
-              ))}
+              {(showEarlier ? vehicle.stops : remainingStops).map((stop, idx) => {
+                const badgeText = formatPlatformBadge(stop.platform, vehicle.mode);
+                return (
+                  <div
+                    key={`${stop.name}-${idx}`}
+                    className={`ovnl-stop is-${stop.status}`}
+                    style={{ cursor: onFlyToStop ? 'pointer' : undefined }}
+                    onClick={() => onFlyToStop?.(stop.lat, stop.lon)}
+                  >
+                    <span className="ovnl-stop-time">
+                      <span>{stop.expectedTime}</span>
+                      {stop.delayMin > 0 ? (
+                        <small className={stop.delayMin >= 5 ? 'is-vlate' : 'is-late'}>
+                          +{stop.delayMin}
+                        </small>
+                      ) : null}
+                    </span>
+                    <span className="ovnl-stop-node" aria-hidden="true">
+                      <span className="ovnl-stop-dot" />
+                    </span>
+                    <span className="ovnl-stop-name">{stop.name}</span>
+                    {badgeText ? (
+                      <span className="ovnl-platform">{badgeText}</span>
+                    ) : (
+                      <span />
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
         ) : null}
