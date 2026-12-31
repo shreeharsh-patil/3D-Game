@@ -1,11 +1,63 @@
-# GOA LIVE 3D — Live Public Transport, Real Satellite & Driving Explorer
+# Goem: all of Goa in 3D
 
-Explore **exact, real-world Goa** from Tiracol to Palolem and Dudhsagar in **three seamless modes**:
-1. **`Live 3D` (`GOA LIVE`, default landing view — inspired by OVNL):** Live animated 3D transit explorer across **198 moving vehicles** (Konkan & South Western Railway trains, Kadamba KTC & EV buses on real bridges/roads, River Navigation ferries, Mandovi casino/cruise ships, GOI/GOX flights, highway traffic, and Coast Guard helicopter patrols), opaque warm-charcoal/light UI cards, clickable floating line badges, **`Type | Delay`** coloring, **Ride along** with 6 camera presets (`Behind`, `Side`, `Front`, `Above`, `Circle`, `Cab`), an interactive **3D turntable vehicle inspector**, 60-tick journey progress ruler, stop timeline, search (`/`), `Realistic` vs `Vector` map toggle, monsoon rain overlay, and lean-back **TV view**! Data bundled in `public/data/goa-transit.json` (**23 rail stations**, **14 KTC/EV bus routes**, **20 ferry routes**, **2 airports**).
-2. **`3D Drive`:** Drive the Ferrari 458 Italia `.glb`, Goan Vespa Scooter, or Beach 4×4 SUV across all **25,223 mapped Goa roads** with real 3D bridges, physics, gearbox/RPM, skid marks, and procedural Goa audio.
-3. **`Terrain Map`:** Dedicated Google Maps `terrain` view (`@vis.gl/react-google-maps`).
+A browser map of the whole state of Goa: real terrain, buildings, trees, roads and bridges under satellite imagery, with Google Earth style navigation. The older driving game is still here, behind the **Drive** button (or `/#drive`).
 
-## What Makes It Real (Zero Synthetic Terrain Blobs)
+## What is on the map
+
+| Layer | Amount | Where it comes from |
+|---|---|---|
+| Buildings | 577,064 | Real outlines (OpenStreetMap, Google, Microsoft via Overture) with satellite-measured heights |
+| Trees | 33.1 million | One tree per 9 m cell of Meta/WRI's 1 m canopy height map |
+| Places | 12,763 | OpenStreetMap, 397 with a Wikipedia article |
+| Terrain | 30 m grid | Copernicus GLO-30, corrected under forest |
+| Imagery | about 0.6 m per pixel | Esri World Imagery, streamed |
+
+**Generated, not measured:** facades, windows, colours, roof shapes, tree species, close-up ground texture and night lighting. Surfaces use CC0 scans from Poly Haven. Roof colour is read from the satellite photo. Coconut palms are assumed on the coastal lowland, because no dataset records species.
+
+**Live:** aircraft (adsb.lol) and weather (Open-Meteo). **Simulated:** trains, buses, ferries and ships.
+
+Sources, licences and known limits: [public/earth/SOURCES.md](public/earth/SOURCES.md). Esri and Open-Meteo have their own terms; check them before any commercial use.
+
+## Map controls
+
+| Input | Action |
+|---|---|
+| Drag / one finger | Move |
+| Scroll / pinch | Zoom to the pointer |
+| Right-drag / two fingers | Turn and tilt |
+| `W A S D` or arrows, `Q E`, `R F` | Move, turn, tilt |
+| `/` | Search |
+
+## How it works
+
+The code is in `src/earth/`. Terrain is a quadtree of photo tiles; buildings, roads and trees are built per chunk in web workers. Nearby trees are leaf models and distant ones are pictures of the same models, lit by the same sun. Quality adjusts itself to keep the frame rate up.
+
+To rebuild the map data (Python; several GB of downloads):
+
+```bash
+python scripts/earth/01_download.py <raw-folder>
+python scripts/earth/02_bake.py <raw-folder> public/earth
+python scripts/earth/03_places.py <raw-folder> public/earth
+```
+
+## Run and deploy
+
+```bash
+npm install
+npm run dev            # http://localhost:5173
+npm run build
+npm start              # serves dist/ and /api on http://localhost:8080
+```
+
+Push to GitHub and import into **Vercel** — `vercel.json` is preconfigured to build `dist/` and cache `/earth/*`, `/data/*`, `/models/*`, `/draco/*`, `/workers/*`, and `/textures/*` assets automatically. (For the optional Google Maps Terrain tab on Vercel, set `VITE_GOOGLE_MAPS_API_KEY` in Vercel Environment Variables and add your Vercel domain to the key's HTTP referrer restrictions.)
+
+---
+
+## The older driving game
+
+Drive a Ferrari, a scooter or a 4x4 across Goa's mapped roads. Its traffic and transit vehicles are simulated.
+
+### What it contains
 
 - **Real Sub-Meter Satellite Imagery (`Satellite` mode):** Streams live **Esri World Imagery** draped onto real 3D elevation terrain — real Panaji terracotta roofs, real Atal Setu & Zuari bridges, real Baga/Calangute/Palolem beaches, and real Western Ghats forests.
 - **Real 3D Extruded Buildings & Road Labels:** Streams **OpenFreeMap** vector tiles (`building-3d`, `transportation_name`, `place`) with real building footprints, heights, road names, and highway shields.
@@ -32,7 +84,7 @@ Explore **exact, real-world Goa** from Tiracol to Palolem and Dudhsagar in **thr
 - **Complete Goa A* GPS Routing & Challenges:** Local bundled graph built from **3,718** major/bridge road ways, **21,505** minor/village streets, **225** rivers, and **85** verified OpenStreetMap Goa places powers instant real-road routing, Auto-Cruise, and 5 checkpoint time trials.
 - **Google Maps Terrain Tab:** Dedicated standalone view using `@vis.gl/react-google-maps` (`mapTypeId="terrain"`).
 
-## Controls
+### Driving controls
 
 | Key | Action |
 |---|---|
@@ -46,18 +98,7 @@ Explore **exact, real-world Goa** from Tiracol to Palolem and Dudhsagar in **thr
 | `C` | Cycle Chase / Hood / Aerial camera |
 | `R` | Reset to nearest Goa road |
 
-## Local Development & Vercel Deployment
-
-```bash
-bun install
-cp .env.example .env   # optional: add VITE_GOOGLE_MAPS_API_KEY for the Terrain Map tab
-npm run build
-npm start              # serves dist/ + /api/* on http://localhost:8080
-```
-
-Push to GitHub and import into **Vercel** — `vercel.json` is preconfigured to build `dist/` and cache `/data/*`, `/models/*`, `/draco/*`, `/workers/*`, and `/textures/*` assets automatically. (For the optional Google Maps Terrain tab on Vercel, set `VITE_GOOGLE_MAPS_API_KEY` in Vercel Environment Variables and add your Vercel domain to the key's HTTP referrer restrictions.)
-
-## Data Sources & Attribution
+### Driving game data sources
 
 - Satellite imagery & topographic terrain: Esri World Imagery / Esri World Topo (`Esri, Maxar, Earthstar Geographics, USGS`).
 - Vector roads, bridge geometries, heritage nodes, labels & 3D building footprints: [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) · [OpenFreeMap](https://openfreemap.org/).
