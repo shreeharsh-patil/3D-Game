@@ -10,8 +10,22 @@ export interface GoaDistrictsController {
     tod: TimeOfDay,
     playerWorldX: number,
     playerWorldZ: number,
+    camZoom?: number,
+    isVectorMode?: boolean,
   ) => void;
   dispose: () => void;
+}
+
+interface DistrictZone {
+  id: string;
+  obj: THREE.Group;
+  x: number;
+  z: number;
+  showR: number;
+  hideR: number;
+  minZoom: number;
+  hideZoom: number;
+  active: boolean;
 }
 
 interface BuildingFootprintRaw {
@@ -3365,7 +3379,7 @@ function buildGoanBeaches(
   mats: THREE.Material[],
   texs: THREE.Texture[],
   anim: Pick<AnimatedRefs, 'shackFairyMat'>,
-): void {
+): Array<{ id: string; obj: THREE.Group; x: number; z: number }> {
   const woodTex = makeWoodTextures();
   const thatchTex = makeThatchTex();
   const umbTex = makeUmbrellaStripeTex();
@@ -3550,21 +3564,25 @@ function buildGoanBeaches(
     towerWoodGeo, towerYellowGeo, towerRedGeo, canoeGeo,
   );
 
-  const shackMatrices: THREE.Matrix4[] = [];
-  const umbMatrices: THREE.Matrix4[] = [];
-  const umbColors: number[] = [];
-  const towerMatrices: THREE.Matrix4[] = [];
-  const canoeMatrices: THREE.Matrix4[] = [];
-  const canoeColors: number[] = [];
-
   const tmpMat = new THREE.Matrix4();
   const tmpQuat = new THREE.Quaternion();
   const tmpPos = new THREE.Vector3();
   const tmpScale = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0);
 
+  const beachZones: Array<{ id: string; obj: THREE.Group; x: number; z: number }> = [];
   let seed = 1;
   for (const beach of BEACHES) {
+    const shackMatrices: THREE.Matrix4[] = [];
+    const umbMatrices: THREE.Matrix4[] = [];
+    const umbColors: number[] = [];
+    const towerMatrices: THREE.Matrix4[] = [];
+    const canoeMatrices: THREE.Matrix4[] = [];
+    const canoeColors: number[] = [];
+
+    const beachGroup = new THREE.Group();
+    beachGroup.name = `zone-beach-${beach.name.toLowerCase()}`;
+
     const center = loc.toLocal(beach.lon, beach.lat);
     const seaRad = THREE.MathUtils.degToRad(beach.seaFacingDeg);
     const seaX = Math.sin(seaRad);
@@ -3641,41 +3659,51 @@ function buildGoanBeaches(
       canoeMatrices.push(tmpMat.clone());
       canoeColors.push(cPalette[(i + seed) % cPalette.length]);
     }
+
+    const addInst = (
+      geo: THREE.BufferGeometry,
+      mat: THREE.Material,
+      matsArr: THREE.Matrix4[],
+      cols?: number[],
+    ) => {
+      if (matsArr.length === 0) return;
+      const inst = noCull(new THREE.InstancedMesh(geo, mat, matsArr.length));
+      const col = new THREE.Color();
+      matsArr.forEach((m, i) => {
+        inst.setMatrixAt(i, m);
+        if (cols) inst.setColorAt(i, col.setHex(cols[i]));
+      });
+      inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+      beachGroup.add(inst);
+    };
+
+    addInst(shackWoodGeo, woodMat, shackMatrices);
+    addInst(shackPostGeo, bambooMat, shackMatrices);
+    addInst(shackRoofGeo, thatchMat, shackMatrices);
+    addInst(shackFairyGeo, anim.shackFairyMat, shackMatrices);
+
+    addInst(umbCanopyGeo, umbrellaMat, umbMatrices, umbColors);
+    addInst(umbPoleGeo, bambooMat, umbMatrices);
+    addInst(sunbedGeo, woodMat, umbMatrices);
+    addInst(towelGeo, towelMat, umbMatrices);
+
+    addInst(towerWoodGeo, woodMat, towerMatrices);
+    addInst(towerYellowGeo, guardYellowMat, towerMatrices);
+    addInst(towerRedGeo, guardRedMat, towerMatrices);
+
+    addInst(canoeGeo, canoeMat, canoeMatrices, canoeColors);
+
+    group.add(beachGroup);
+    beachZones.push({
+      id: `beach-${beach.name.toLowerCase()}`,
+      obj: beachGroup,
+      x: center.x,
+      z: center.z,
+    });
   }
 
-  const addInst = (
-    geo: THREE.BufferGeometry,
-    mat: THREE.Material,
-    matsArr: THREE.Matrix4[],
-    cols?: number[],
-  ) => {
-    if (matsArr.length === 0) return;
-    const inst = noCull(new THREE.InstancedMesh(geo, mat, matsArr.length));
-    const col = new THREE.Color();
-    matsArr.forEach((m, i) => {
-      inst.setMatrixAt(i, m);
-      if (cols) inst.setColorAt(i, col.setHex(cols[i]));
-    });
-    inst.instanceMatrix.needsUpdate = true;
-    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-    group.add(inst);
-  };
-
-  addInst(shackWoodGeo, woodMat, shackMatrices);
-  addInst(shackPostGeo, bambooMat, shackMatrices);
-  addInst(shackRoofGeo, thatchMat, shackMatrices);
-  addInst(shackFairyGeo, anim.shackFairyMat, shackMatrices);
-
-  addInst(umbCanopyGeo, umbrellaMat, umbMatrices, umbColors);
-  addInst(umbPoleGeo, bambooMat, umbMatrices);
-  addInst(sunbedGeo, woodMat, umbMatrices);
-  addInst(towelGeo, towelMat, umbMatrices);
-
-  addInst(towerWoodGeo, woodMat, towerMatrices);
-  addInst(towerYellowGeo, guardYellowMat, towerMatrices);
-  addInst(towerRedGeo, guardRedMat, towerMatrices);
-
-  addInst(canoeGeo, canoeMat, canoeMatrices, canoeColors);
+  return beachZones;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -4137,7 +4165,7 @@ export async function loadGoaDistricts3D(
       roughness: 0.25,
     }),
     shipGroup: new THREE.Group(),
-    shipBaseY: 0.05,
+    shipBaseY: 0.22,
     poolMeshes: [],
   };
   anim.shipGroup.name = 'mormugao-cargo-ship';
@@ -4169,10 +4197,31 @@ export async function loadGoaDistricts3D(
     console.warn('goaDistricts3D road load fallback:', err);
   }
 
+  const zones: DistrictZone[] = [];
+  const registerZone = (
+    id: string,
+    obj: THREE.Group,
+    lat: number,
+    lon: number,
+    showR: number,
+    hideR: number,
+    minZoom: number,
+    hideZoom: number,
+  ): DistrictZone => {
+    const p = loc.toLocal(lon, lat);
+    const z: DistrictZone = { id, obj, x: p.x, z: p.z, showR, hideR, minZoom, hideZoom, active: true };
+    zones.push(z);
+    return z;
+  };
+
+  const waterfrontGroup = new THREE.Group();
+  waterfrontGroup.name = 'zone-panaji-waterfront';
+  group.add(waterfrontGroup);
+
   let roadSegs: RoadSegment2D[] = [];
   if (meta && roads.length > 0) {
     roadSegs = buildPanajiWaterfrontCorridor(
-      group,
+      waterfrontGroup,
       meta,
       roads,
       loc,
@@ -4184,10 +4233,14 @@ export async function loadGoaDistricts3D(
       texs,
       anim,
     );
+    registerZone('waterfront', waterfrontGroup, 15.4995, 73.8295, 6500, 8500, 11.0, 10.2);
   }
 
+  const panajiGroup = new THREE.Group();
+  panajiGroup.name = 'zone-panaji-buildings';
+  group.add(panajiGroup);
   await buildPanajiArchitecture(
-    group,
+    panajiGroup,
     loc,
     roadSegs,
     getElevationM,
@@ -4197,19 +4250,79 @@ export async function loadGoaDistricts3D(
     texs,
     anim,
   );
+  registerZone('panaji', panajiGroup, 15.4945, 73.8290, 6500, 8500, 11.2, 10.4);
 
-  buildGoanBeaches(group, loc, getElevationM, loader, geos, mats, texs, anim);
-  buildChaporaFort(group, loc, getElevationM, loader, geos, mats, texs);
-  buildMormugaoPort(group, loc, loader, geos, mats, texs, anim);
+  const beachZones = buildGoanBeaches(group, loc, getElevationM, loader, geos, mats, texs, anim);
+  for (const bz of beachZones) {
+    zones.push({
+      id: bz.id,
+      obj: bz.obj,
+      x: bz.x,
+      z: bz.z,
+      showR: 6000,
+      hideR: 8000,
+      minZoom: 11.4,
+      hideZoom: 10.6,
+      active: true,
+    });
+  }
+
+  const chaporaGroup = new THREE.Group();
+  chaporaGroup.name = 'zone-chapora-fort';
+  group.add(chaporaGroup);
+  buildChaporaFort(chaporaGroup, loc, getElevationM, loader, geos, mats, texs);
+  registerZone('chapora-fort', chaporaGroup, 15.6063, 73.7365, 11000, 13500, 10.8, 10.0);
+
+  const mormugaoGroup = new THREE.Group();
+  mormugaoGroup.name = 'zone-mormugao-port';
+  group.add(mormugaoGroup);
+  buildMormugaoPort(mormugaoGroup, loc, loader, geos, mats, texs, anim);
+  const mormugaoZone = registerZone(
+    'mormugao-port',
+    mormugaoGroup,
+    15.4129,
+    73.7992,
+    12000,
+    14500,
+    10.6,
+    9.9,
+  );
 
   let lastTod: TimeOfDay | null = null;
 
   const update = (
     elapsed: number,
     tod: TimeOfDay,
-    _playerWorldX: number,
-    _playerWorldZ: number,
+    playerWorldX: number,
+    playerWorldZ: number,
+    camZoom?: number,
+    isVectorMode = false,
   ): void => {
+    // Gate Panaji phototextured buildings & corridor cleanly in Vector mode (zero Z-fighting with buildings-3d-vector)
+    if (isVectorMode) {
+      group.visible = false;
+      return;
+    }
+
+    group.visible = true;
+
+    const camX = Number.isFinite(playerWorldX) ? playerWorldX : 0;
+    const camZ = Number.isFinite(playerWorldZ) ? playerWorldZ : 0;
+    const hasZoom = typeof camZoom === 'number' && Number.isFinite(camZoom);
+
+    let anyActive = false;
+    for (const z of zones) {
+      const dist = Math.hypot(camX - z.x, camZ - z.z);
+      const canShow = dist <= z.showR && (!hasZoom || camZoom >= z.minZoom);
+      const shouldHide = dist > z.hideR || (hasZoom && camZoom < z.hideZoom);
+      if (z.active && shouldHide) z.active = false;
+      else if (!z.active && canShow) z.active = true;
+      z.obj.visible = z.active;
+      if (z.active) anyActive = true;
+    }
+
+    if (!anyActive) return;
+
     if (tod !== lastTod) {
       lastTod = tod;
       const isNight = tod === 'night';
@@ -4227,11 +4340,13 @@ export async function loadGoaDistricts3D(
       anim.shipLightMat.emissiveIntensity = isNight ? 2.1 : isSunset ? 0.95 : isDawn ? 0.65 : 0.08;
     }
 
-    // Gentle harbor cargo ship bob & port crane red aviation beacon pulse
-    anim.shipGroup.position.y = anim.shipBaseY + Math.sin(elapsed * 0.55) * 0.16;
-    anim.shipGroup.rotation.x = Math.sin(elapsed * 0.38) * 0.008;
-    anim.portBeaconMat.emissiveIntensity =
-      (tod === 'night' ? 2.4 : 1.1) * (0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(elapsed * 2.8), 2));
+    // Skip harbor cargo ship & beacon animation when Mormugao zone is culled
+    if (mormugaoZone.active) {
+      anim.shipGroup.position.y = anim.shipBaseY + Math.sin(elapsed * 0.55) * 0.16;
+      anim.shipGroup.rotation.x = Math.sin(elapsed * 0.38) * 0.008;
+      anim.portBeaconMat.emissiveIntensity =
+        (tod === 'night' ? 2.4 : 1.1) * (0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(elapsed * 2.8), 2));
+    }
   };
 
   const dispose = (): void => {

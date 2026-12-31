@@ -950,16 +950,19 @@ function attachRealFerrari(rig: VehicleRig, placeholder: THREE.Object3D, onModel
       const flakeRough = getMetallicFlakeRoughnessMap();
       const carbonMaps = getCarbonWeaveMaps();
 
-      // True deep Rosso Corsa paint with subtle micro-flake + crisp mirror clearcoat HDRI reflections
+      // True vibrant Rosso Corsa paint with subtle micro-flake + crisp controlled clearcoat reflections
+      // (avoids bright noon sky HDRI washing steep 74° roof/hood angles out to mirror-silver)
       const bodyMat = new THREE.MeshPhysicalMaterial({
-        color: 0xb50d0d,
-        metalness: 0.34,
+        color: 0xd41414,
+        emissive: 0x220202,
+        emissiveIntensity: 0.55,
+        metalness: 0.18,
         roughness: 1.0,
         roughnessMap: flakeRough,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.025,
-        reflectivity: 1.0,
-        envMapIntensity: 1.05,
+        clearcoat: 0.85,
+        clearcoatRoughness: 0.085,
+        reflectivity: 0.65,
+        envMapIntensity: 0.45,
       });
       const detailMat = new THREE.MeshStandardMaterial({
         color: 0x1b2028,
@@ -1578,10 +1581,10 @@ export function buildVehicle(id: VehicleId, onModelReady?: () => void): VehicleR
       exhaustTips: [new THREE.Vector3(0.38, 0.44, -1.16)],
       wheelRadius: 0.36,
       wheelSpinSign: 1,
-      maxSpeed: 78,
-      accel: 42,
-      turnRate: 2.3,
-      boostMult: 1.06,
+      maxSpeed: 34, // ~122 km/h (135 km/h boosted)
+      accel: 18,
+      turnRate: 2.2,
+      boostMult: 1.1,
       rideHeight: 0,
     };
   }
@@ -1870,10 +1873,10 @@ export function buildVehicle(id: VehicleId, onModelReady?: () => void): VehicleR
       exhaustTips,
       wheelRadius: 0.56,
       wheelSpinSign: 1,
-      maxSpeed: 102,
-      accel: 50,
+      maxSpeed: 54, // ~194 km/h (218 km/h boosted)
+      accel: 24,
       turnRate: 1.85,
-      boostMult: 1.1,
+      boostMult: 1.12,
       rideHeight: 0,
     };
   }
@@ -1968,10 +1971,10 @@ export function buildVehicle(id: VehicleId, onModelReady?: () => void): VehicleR
     exhaustTips: [new THREE.Vector3(-0.115, 0.245, -2.31), new THREE.Vector3(0.115, 0.245, -2.31)],
     wheelRadius: 0.36,
     wheelSpinSign: 1,
-    maxSpeed: 122,
-    accel: 62,
-    turnRate: 2.1,
-    boostMult: 1.2,
+    maxSpeed: 76, // ~274 km/h (323 km/h boosted — true Ferrari 458 top speed!)
+    accel: 34,
+    turnRate: 2.05,
+    boostMult: 1.18,
     rideHeight: 0,
     isRealGlb: false,
   };

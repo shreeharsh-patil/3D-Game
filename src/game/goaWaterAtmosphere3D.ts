@@ -4,7 +4,13 @@ import type { TimeOfDay } from '../types/goa';
 
 export interface WaterAtmosphereController {
   group: THREE.Group;
-  update: (elapsed: number, tod: TimeOfDay, playerWorldX: number, playerWorldZ: number) => void;
+  update: (
+    elapsed: number,
+    tod: TimeOfDay,
+    playerWorldX: number,
+    playerWorldZ: number,
+    camZoom?: number,
+  ) => void;
   dispose: () => void;
 }
 
@@ -449,17 +455,17 @@ function appendArabianSeaApron(
     const lat = latStart + i * dLat;
     let shoreLon = 73.79;
     if (getElevationM) {
-      // Scan west-to-east with coarse + refined step to hug Goa's real coast cleanly
+      // Scan west-to-east with coarser + refined step to hug Goa's real coast cleanly
+      // while cutting startup DEM samples roughly in half
       let found = 74.12;
-      for (let lon = 73.64; lon <= 74.12; lon += 0.004) {
+      for (let lon = 73.64; lon <= 74.12; lon += 0.008) {
         if (getElevationM(lat, lon) > 1.6) {
           found = lon;
           break;
         }
       }
-      // Refine around transition
       let refined = found;
-      for (let lon = Math.max(73.64, found - 0.004); lon <= found; lon += 0.0008) {
+      for (let lon = Math.max(73.64, found - 0.008); lon <= found; lon += 0.0012) {
         if (getElevationM(lat, lon) > 1.6) {
           refined = lon;
           break;
@@ -894,8 +900,8 @@ void main() {
   vec3 waterBody = mix(uEstuaryWater, uDeepWater, clamp(vWaterType, 0.0, 1.0));
   float shoreZone = 1.0 - smoothstep(0.06, 0.48, vShoreFactor);
   waterBody = mix(waterBody, uShallowTint, shoreZone * 0.45);
-  // Subtle shoreline ripple darkening right next to wet banks (0.78 -> 1.0)
-  float bankDark = mix(0.78, 1.0, smoothstep(0.0, 0.26, vShoreFactor));
+  // Subtle shoreline ripple darkening right next to wet banks (gentle to avoid murky fringes over satellite imagery)
+  float bankDark = mix(0.88, 1.0, smoothstep(0.0, 0.24, vShoreFactor));
   waterBody *= bankDark;
 
   // Dual-lobe sun/moon specular glitter path (delicate broken shimmer, never a solid yellow slab!)
@@ -923,10 +929,10 @@ void main() {
   float fogF = smoothstep(1800.0, 11500.0, viewDist) * 0.45;
   col = mix(col, uSkyHorizon, fogF);
 
-  // Seamless translucent Fresnel alpha (0.24–0.48, max 0.60) so Esri river depth & sandbars integrate cleanly
-  float baseAlpha = mix(0.24, 0.48, clamp(fresnel * 1.25 + uAlphaBias, 0.0, 1.0));
-  baseAlpha = clamp(baseAlpha + glitter * 0.14 + foamMask * 0.10, 0.22, 0.60);
-  float edgeFeather = smoothstep(0.0, 0.16, vShoreFactor);
+  // Seamless translucent Fresnel alpha (0.20-0.42, max 0.52) so satellite water depth stays crisp and never murky
+  float baseAlpha = mix(0.20, 0.42, clamp(fresnel * 1.2 + uAlphaBias, 0.0, 1.0));
+  baseAlpha = clamp(baseAlpha + glitter * 0.14 + foamMask * 0.09, 0.18, 0.52);
+  float edgeFeather = smoothstep(0.0, 0.18, vShoreFactor);
   gl_FragColor = vec4(col, baseAlpha * edgeFeather);
 }
 `;
@@ -1445,9 +1451,10 @@ export async function loadGoaWaterAtmosphere3D(
   });
   disposablesMat.push(waterMat);
 
+  let waterMesh: THREE.Mesh | null = null;
   if (waterGeo) {
     disposablesGeo.push(waterGeo);
-    const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+    waterMesh = new THREE.Mesh(waterGeo, waterMat);
     waterMesh.name = 'goa-water-surface';
     waterMesh.frustumCulled = false;
     waterMesh.renderOrder = 1;
@@ -1611,6 +1618,7 @@ export async function loadGoaWaterAtmosphere3D(
   ];
 
   const cloudMats: THREE.ShaderMaterial[] = [];
+  const cloudMeshes: THREE.Mesh[] = [];
   for (let v = 0; v < cloudVariants; v++) {
     const tex = createCloudTexture(v);
     disposablesTex.push(tex);
@@ -1681,6 +1689,7 @@ export async function loadGoaWaterAtmosphere3D(
       cloudMat.uniforms.uCamUp.value.copy(camUp);
       cloudMat.uniforms.uAnchorXZ.value.set(eyePos.x, 0, eyePos.z);
     };
+    cloudMeshes.push(cloudMesh);
     group.add(cloudMesh);
   }
 
@@ -1713,8 +1722,10 @@ export async function loadGoaWaterAtmosphere3D(
   const bRng = createSeededRng(55213);
 
   let bi = 0;
+  const flockLocalCenters: Array<{ x: number; z: number }> = [];
   for (const flock of birdFlocks) {
     const fc = loc.toLocal(flock.lon, flock.lat);
+    flockLocalCenters.push(fc);
     const dirSign = bRng() > 0.5 ? 1 : -1;
     for (let i = 0; i < flock.count; i++) {
       bCenters[bi * 3] = fc.x + (bRng() - 0.5) * 85;
@@ -1790,7 +1801,7 @@ export async function loadGoaWaterAtmosphere3D(
     hazeMat.uniforms.uOpacity.value = p.hazeOpacity;
 
     starMat.uniforms.uOpacity.value = p.starOpacity;
-    starPoints.visible = p.starOpacity > 0.01;
+    starPoints.visible = p.starOpacity > 0.01 && showOverheadLayers;
 
     for (const cm of cloudMats) {
       cm.uniforms.uCloudLight.value.copy(p.cloudLight);
@@ -1805,6 +1816,9 @@ export async function loadGoaWaterAtmosphere3D(
     gullMat.uniforms.uBotTint.value.copy(p.birdBottomColor);
   };
 
+  let showOverheadLayers = true;
+  let showBirdLayer = true;
+
   applyTod('sunset');
   lastTod = 'sunset';
 
@@ -1813,20 +1827,56 @@ export async function loadGoaWaterAtmosphere3D(
     tod: TimeOfDay,
     playerWorldX: number,
     playerWorldZ: number,
+    camZoom?: number,
   ) => {
     playerAnchorX = playerWorldX;
     playerAnchorZ = playerWorldZ;
 
-    waterMat.uniforms.uTime.value = elapsed;
-    starMat.uniforms.uTime.value = elapsed;
-    gullMat.uniforms.uTime.value = elapsed;
-    for (const cm of cloudMats) {
-      cm.uniforms.uTime.value = elapsed;
+    if (!group.visible) return;
+
+    const hasZoom = typeof camZoom === 'number' && Number.isFinite(camZoom);
+    if (hasZoom) {
+      if (showOverheadLayers && camZoom < 10.2) showOverheadLayers = false;
+      else if (!showOverheadLayers && camZoom >= 10.5) showOverheadLayers = true;
+
+      if (showBirdLayer && camZoom < 10.8) showBirdLayer = false;
+      else if (!showBirdLayer && camZoom >= 11.2) showBirdLayer = true;
+    } else {
+      showOverheadLayers = true;
+      showBirdLayer = true;
     }
+
+    // Distance gate birds so we skip the flock draw call & shader clock when zoomed far from Panaji/Baga
+    let birdsInRange = showBirdLayer;
+    if (birdsInRange && Number.isFinite(playerWorldX) && Number.isFinite(playerWorldZ)) {
+      birdsInRange = flockLocalCenters.some(
+        (fc) => Math.hypot(playerWorldX - fc.x, playerWorldZ - fc.z) <= 16000,
+      );
+    }
+
+    if (waterMesh) waterMesh.visible = showOverheadLayers;
+    hazeMesh.visible = showOverheadLayers;
+    celestialMesh.visible = showOverheadLayers;
+    for (const cm of cloudMeshes) cm.visible = showOverheadLayers;
+    gullMesh.visible = birdsInRange;
 
     if (tod !== lastTod) {
       lastTod = tod;
       applyTod(tod);
+    } else {
+      starPoints.visible = showOverheadLayers && TOD_PALETTES[tod].starOpacity > 0.01;
+    }
+
+    // Skip shader uniform updates when layers are hidden at low overhead zoom
+    if (showOverheadLayers) {
+      waterMat.uniforms.uTime.value = elapsed;
+      if (starPoints.visible) starMat.uniforms.uTime.value = elapsed;
+      for (const cm of cloudMats) {
+        cm.uniforms.uTime.value = elapsed;
+      }
+    }
+    if (birdsInRange) {
+      gullMat.uniforms.uTime.value = elapsed;
     }
   };
 

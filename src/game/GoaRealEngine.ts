@@ -25,6 +25,8 @@ import { loadGoaWaterAtmosphere3D, type WaterAtmosphereController } from './goaW
 import { loadGoaTraffic3D, type GoaTrafficController } from './goaTraffic3D';
 import { loadGoaDistricts3D, type GoaDistrictsController } from './goaDistricts3D';
 import { loadGoaTowns3D, type GoaTownsController } from './goaTowns3D';
+import { loadGoaTransitHubs3D, type GoaTransitHubsController } from './goaTransitHubs3D';
+import { loadGoaHeroPlaces3D, type GoaHeroPlacesController } from './goaHeroPlaces3D';
 import { createGoanFacadePattern, getGoanFacadeImageId } from './goaBuildingTextures';
 import { CoastalAudio } from './audio';
 import { getFeaturedLandmarks, matchPlace, ROUTE_CHALLENGES } from './challenges';
@@ -208,6 +210,13 @@ function buildRealGoaStyle(): StyleSpecification {
         encoding: 'terrarium',
         attribution: 'Elevation © AWS Open Data',
       },
+      'dem-hillshade': {
+        type: 'raster-dem',
+        tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+        tileSize: 256,
+        maxzoom: 15,
+        encoding: 'terrarium',
+      },
       satellite: {
         type: 'raster',
         tiles: [
@@ -299,13 +308,130 @@ function buildRealGoaStyle(): StyleSpecification {
       {
         id: 'hillshade-relief',
         type: 'hillshade',
-        source: 'dem',
+        source: 'dem-hillshade',
         layout: { visibility: 'visible' },
         paint: {
-          'hillshade-exaggeration': 0.28,
+          'hillshade-exaggeration': 0.2,
           'hillshade-shadow-color': '#1a2d40',
           'hillshade-highlight-color': '#ffd9ad',
           'hillshade-illumination-direction': 255,
+        },
+      },
+      // Crisp modeled road stack draped on top of satellite imagery for sharp driving readability
+      {
+        id: 'real-road-footpath',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        minzoom: 14.5,
+        layout: { visibility: 'visible', 'line-cap': 'round', 'line-join': 'round' },
+        filter: ['in', 'class', 'track', 'path', 'pedestrian', 'service'],
+        paint: {
+          'line-color': '#b8afa0',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 14.5, 1.2, 16.5, 3.0, 19, 6.2],
+          'line-opacity': 0.45,
+        },
+      },
+      {
+        id: 'real-road-sidewalk',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        minzoom: 13.0,
+        layout: { visibility: 'visible', 'line-cap': 'round', 'line-join': 'round' },
+        filter: ['in', 'class', 'minor', 'tertiary', 'secondary', 'primary'],
+        paint: {
+          'line-color': '#b6ae9f',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 13, 2.2, 15, 7.0, 17, 15.5, 19, 28],
+          'line-opacity': 0.56,
+        },
+      },
+      {
+        id: 'real-road-shoulder',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        minzoom: 11.4,
+        layout: { visibility: 'visible', 'line-cap': 'round', 'line-join': 'round' },
+        filter: ['in', 'class', 'motorway', 'trunk', 'primary', 'secondary'],
+        paint: {
+          'line-color': '#1d2026',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 11.4, 2.6, 14, 7.8, 16.5, 16.5, 19, 32],
+          'line-opacity': 0.65,
+        },
+      },
+      {
+        id: 'real-road-asphalt',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        minzoom: 11.4,
+        layout: { visibility: 'visible', 'line-cap': 'round', 'line-join': 'round' },
+        filter: ['in', 'class', 'minor', 'tertiary', 'secondary', 'primary', 'trunk', 'motorway'],
+        paint: {
+          'line-color': [
+            'match',
+            ['get', 'class'],
+            ['motorway', 'trunk'],
+            '#2e323a',
+            ['primary', 'secondary'],
+            '#353942',
+            '#3e424b',
+          ],
+          'line-width': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            11.4, ['match', ['get', 'class'], ['motorway', 'trunk'], 1.8, 'primary', 1.3, 0.7],
+            14, ['match', ['get', 'class'], ['motorway', 'trunk'], 5.8, 'primary', 4.6, 'secondary', 3.8, 2.2],
+            16.5, ['match', ['get', 'class'], ['motorway', 'trunk'], 13.5, 'primary', 11.0, 'secondary', 9.0, 5.4],
+            19, ['match', ['get', 'class'], ['motorway', 'trunk'], 26.0, 'primary', 20.5, 'secondary', 16.5, 11.0],
+          ],
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 11.4, 0.55, 13.5, 0.88, 19, 0.94],
+        },
+      },
+      {
+        id: 'real-road-median',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        minzoom: 13.8,
+        layout: { visibility: 'visible', 'line-cap': 'butt', 'line-join': 'round' },
+        filter: ['in', 'class', 'motorway', 'trunk'],
+        paint: {
+          'line-color': '#d8b44c',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 13.8, 0.5, 16, 1.3, 19, 2.4],
+          'line-opacity': 0.82,
+        },
+      },
+      {
+        id: 'real-road-lane-dashes',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        minzoom: 14.2,
+        layout: { visibility: 'visible', 'line-cap': 'butt', 'line-join': 'round' },
+        filter: ['in', 'class', 'primary', 'secondary', 'tertiary'],
+        paint: {
+          'line-color': '#f3f1ea',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 14.2, 0.45, 16.5, 0.9, 19, 1.6],
+          'line-dasharray': [2.4, 2.8],
+          'line-opacity': 0.7,
+        },
+      },
+      {
+        id: 'night-street-lamps',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        minzoom: 12.6,
+        layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' },
+        filter: ['in', 'class', 'tertiary', 'secondary', 'primary'],
+        paint: {
+          'line-color': '#ffdf9f',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12.6, 1.6, 15, 2.4, 18, 3.6],
+          'line-dasharray': [0.1, 10],
+          'line-opacity': 0.42,
         },
       },
       {
@@ -432,6 +558,8 @@ export class GoaRealEngine {
   private traffic3D: GoaTrafficController | null = null;
   private districts3D: GoaDistrictsController | null = null;
   private towns3D: GoaTownsController | null = null;
+  private transitHubs3D: GoaTransitHubsController | null = null;
+  private heroPlaces3D: GoaHeroPlacesController | null = null;
   private vehicleFx: VehicleFxSystem | null = null;
   private loadedFacadeTods = new Set<TimeOfDay>();
   private anchorOrigin = MercatorCoordinate.fromLngLat([73.83645, 15.502], 0);
@@ -674,6 +802,8 @@ export class GoaRealEngine {
           mountIntoLandmarks(this.waterAtmosphere3D?.group);
           mountIntoLandmarks(this.districts3D?.group);
           mountIntoLandmarks(this.towns3D?.group);
+          mountIntoLandmarks(this.transitHubs3D?.group);
+          mountIntoLandmarks(this.heroPlaces3D?.group);
           mountIntoLandmarks(this.monuments3D?.group);
           mountIntoLandmarks(this.traffic3D?.group);
           if (!this.vehicleFx) {
@@ -722,6 +852,30 @@ export class GoaRealEngine {
             .catch((err) => console.warn('3D towns load error:', err));
         })
         .catch((err) => console.warn('3D landmarks load error:', err));
+
+      loadGoaTransitHubs3D(elevFn)
+        .then((hCtrl) => {
+          if (this.disposed) {
+            hCtrl.dispose();
+            return;
+          }
+          this.transitHubs3D = hCtrl;
+          mountIntoLandmarks(hCtrl.group);
+          this.map?.triggerRepaint();
+        })
+        .catch((err) => console.warn('3D transit hubs load error:', err));
+
+      loadGoaHeroPlaces3D(elevFn)
+        .then((hpCtrl) => {
+          if (this.disposed) {
+            hpCtrl.dispose();
+            return;
+          }
+          this.heroPlaces3D = hpCtrl;
+          mountIntoLandmarks(hpCtrl.group);
+          this.map?.triggerRepaint();
+        })
+        .catch((err) => console.warn('3D hero places load error:', err));
 
       loadGoaMonuments3D(world.places, elevFn)
         .then((mCtrl) => {
@@ -931,6 +1085,22 @@ export class GoaRealEngine {
     this.applyEnvironmentForTod();
   }
 
+  private renderWithProjectionFix(scene: THREE.Scene): void {
+    if (!this.threeRenderer) return;
+    const gl = this.threeRenderer.getContext();
+    this.threeRenderer.resetState();
+    // MapLibre's Mercator frame (+X East, +Y South, +Z Up) maps right-handed Three.js
+    // scenes (rotX(+PI/2): +X East, +Y Up, +Z North) with flipped screen-space triangle
+    // winding (CW front faces) while keeping det(projMatrix) > 0 in left-handed NDC.
+    // Swapping cullFace to FRONT restores proper outward culling for all FrontSide/BackSide meshes.
+    gl.cullFace(gl.FRONT);
+    try {
+      this.threeRenderer.render(scene, this.threeCamera);
+    } finally {
+      gl.cullFace(gl.BACK);
+    }
+  }
+
   private addThreeLayers(map: MapLibreMap): void {
     const landmarksLayer: CustomLayerInterface = {
       id: 'goa-landmarks-3d',
@@ -954,8 +1124,7 @@ export class GoaRealEngine {
         this.threeCamera.projectionMatrix.copy(this.projMatrix).multiply(this.modelMatrix);
         this.threeCamera.projectionMatrixInverse.copy(this.threeCamera.projectionMatrix).invert();
 
-        this.threeRenderer.resetState();
-        this.threeRenderer.render(lm.scene, this.threeCamera);
+        this.renderWithProjectionFix(lm.scene);
       },
     };
 
@@ -970,7 +1139,7 @@ export class GoaRealEngine {
         if (!this.threeRenderer || !this.world || !this.started) return;
         const { lat, lon } = this.world.worldToLatLon(this.pos.x, this.pos.z);
         const merc = MercatorCoordinate.fromLngLat([lon, lat], this.altM);
-        const meterScale = merc.meterInMercatorCoordinateUnits() * 1.45;
+        const meterScale = merc.meterInMercatorCoordinateUnits() * 1.15;
 
         // Exact Mercator transform:
         // Three.js +Y = Up -> Mercator +Z; Three.js +Z = Forward -> Mercator -Y (North, yaw=0)
@@ -1008,8 +1177,7 @@ export class GoaRealEngine {
           if ((o as THREE.Mesh).isMesh) o.frustumCulled = false;
         });
 
-        this.threeRenderer.resetState();
-        this.threeRenderer.render(this.threeScene, this.threeCamera);
+        this.renderWithProjectionFix(this.threeScene);
       },
     };
 
@@ -1225,6 +1393,13 @@ export class GoaRealEngine {
     });
   }
 
+  public teleportLatLon(lat: number, lon: number, label?: string): void {
+    if (!this.world) return;
+    if (!this.started) this.startDriving();
+    const wp = this.world.latLonToWorld(lat, lon);
+    this.teleportTo(wp.x, wp.z, label);
+  }
+
   public startDriving(): void {
     this.audio.unlock();
     this.started = true;
@@ -1233,19 +1408,19 @@ export class GoaRealEngine {
     this.lastCamKey = '';
     this.configureInteractionForMode();
     if (this.map && this.world) {
-      const camCenterX = this.pos.x + Math.sin(this.yaw) * 9;
-      const camCenterZ = this.pos.z - Math.cos(this.yaw) * 9;
+      const camCenterX = this.pos.x + Math.sin(this.yaw) * 6;
+      const camCenterZ = this.pos.z - Math.cos(this.yaw) * 6;
       const ll = this.world.worldToLatLon(camCenterX, camCenterZ);
       this.map.jumpTo({
         center: [ll.lon, ll.lat],
-        elevation: this.altM + 0.6,
-        zoom: 19.45,
-        pitch: 76.5,
+        elevation: this.altM + 0.65,
+        zoom: 19.75,
+        pitch: 74,
         bearing: (this.yaw * 180) / Math.PI,
         roll: 0,
       });
     }
-    this.showToast('WASD drive · Shift boost · C camera · V 3D showcase orbit · F free-fly');
+    this.showToast('WASD drive · Shift boost · Space drift · C camera · V showcase · F explore');
     this.emitHud();
   }
 
@@ -1272,6 +1447,13 @@ export class GoaRealEngine {
     };
 
     safeVis('satellite-base', mode === 'satellite');
+    safeVis('real-road-footpath', mode === 'satellite');
+    safeVis('real-road-sidewalk', mode === 'satellite');
+    safeVis('real-road-shoulder', mode === 'satellite');
+    safeVis('real-road-asphalt', mode === 'satellite');
+    safeVis('real-road-median', mode === 'satellite');
+    safeVis('real-road-lane-dashes', mode === 'satellite');
+    safeVis('night-street-lamps', mode === 'satellite' && this.timeOfDay === 'night');
     safeVis('topo-base', mode === 'terrain');
     safeVis('hillshade-relief', true);
     safeVis('vector-land-bg', mode === 'streets');
@@ -1285,7 +1467,7 @@ export class GoaRealEngine {
       map.setPaintProperty(
         'hillshade-relief',
         'hillshade-exaggeration',
-        mode === 'satellite' ? 0.28 : 0.58,
+        mode === 'satellite' ? 0.18 : 0.45,
       );
     }
 
@@ -1399,6 +1581,39 @@ export class GoaRealEngine {
         map.setPaintProperty('hillshade-relief', 'hillshade-highlight-color', p.hillshadeHighlight);
         map.setPaintProperty('hillshade-relief', 'hillshade-shadow-color', p.hillshadeShadow);
       }
+      if (map.getLayer('real-road-asphalt')) {
+        const dark = tod === 'night';
+        map.setPaintProperty('real-road-asphalt', 'line-color', [
+          'match',
+          ['get', 'class'],
+          ['motorway', 'trunk'],
+          dark ? '#181b23' : '#2e323a',
+          ['primary', 'secondary'],
+          dark ? '#1e222b' : '#353942',
+          dark ? '#232833' : '#3e424b',
+        ] as never);
+      }
+      if (map.getLayer('real-road-sidewalk')) {
+        map.setPaintProperty(
+          'real-road-sidewalk',
+          'line-color',
+          tod === 'night' ? '#252935' : tod === 'sunset' ? '#958473' : '#b6ae9f',
+        );
+      }
+      if (map.getLayer('real-road-footpath')) {
+        map.setPaintProperty(
+          'real-road-footpath',
+          'line-color',
+          tod === 'night' ? '#20242e' : tod === 'sunset' ? '#86786a' : '#b8afa0',
+        );
+      }
+      if (map.getLayer('night-street-lamps')) {
+        map.setLayoutProperty(
+          'night-street-lamps',
+          'visibility',
+          this.styleMode === 'satellite' && tod === 'night' ? 'visible' : 'none',
+        );
+      }
       this.ensureFacadePatternsForTod(map, tod);
       map.triggerRepaint();
     }
@@ -1510,6 +1725,12 @@ export class GoaRealEngine {
 
   public teleportTo(x: number, z: number, label?: string): void {
     if (!this.world) return;
+    if (this.challenge && !this.challenge.finished) {
+      this.challenge = null;
+      this.checkpointCoords = [];
+      this.syncCheckpointLayer();
+      this.showToast(`Teleported to ${label || 'pin'} — ranked challenge cancelled`);
+    }
     this.exitShowcase(false);
     const bridgeSpawn = label ? this.landmarks3D?.getBridgeSpawnPoint(label) ?? null : null;
     if (bridgeSpawn) {
@@ -1706,6 +1927,9 @@ export class GoaRealEngine {
     this.monuments3D?.update(this.elapsed, this.timeOfDay);
     const playerLl = this.world ? this.world.worldToLatLon(this.pos.x, this.pos.z) : { lat: INITIAL_LAT, lon: INITIAL_LNG };
     const localPlayer = this.latLonToAnchorLocal(playerLl.lat, playerLl.lon);
+    const activeZoom = this.map?.getZoom() ?? 15.5;
+    this.transitHubs3D?.update(this.elapsed, this.timeOfDay, playerLl.lat, playerLl.lon, activeZoom, this.styleMode === 'satellite');
+    this.heroPlaces3D?.update(this.elapsed, this.timeOfDay, playerLl.lat, playerLl.lon, activeZoom, this.styleMode === 'satellite');
     this.waterAtmosphere3D?.update(this.elapsed, this.timeOfDay, localPlayer.x, localPlayer.z);
     this.districts3D?.update(this.elapsed, this.timeOfDay, localPlayer.x, localPlayer.z);
     this.towns3D?.update(this.elapsed, this.timeOfDay, false);
@@ -1760,6 +1984,14 @@ export class GoaRealEngine {
 
     // Smooth deceleration while orbiting if entered from motion
     this.speed *= Math.exp(-3.2 * dt);
+    if (Math.abs(this.speed) < 0.8) {
+      this.gear = 0;
+      this.prevGear = 0;
+      this.rpm = 0.06 + Math.sin(this.elapsed * 7) * 0.012;
+    } else {
+      this.rpm = Math.max(0.08, this.rpm * Math.exp(-3.0 * dt));
+    }
+    this.drifting = false;
     this.rig.bodyTilt.rotation.set(0, 0, 0);
     this.rig.root.visible = true;
     this.audio.updateEngine(0, false, false);
@@ -1860,10 +2092,10 @@ export class GoaRealEngine {
     if (braking) this.speed *= Math.exp(-5.4 * dt);
     this.speed = Math.max(-maxV * 0.35, Math.min(maxV, this.speed));
 
-    const speedFactor = Math.min(1, Math.abs(this.speed) / 14);
+    const speedFactor = Math.min(1, Math.abs(this.speed) / 11);
     const revSign = this.speed >= 0 ? 1 : -1;
     const steerRate =
-      this.rig.turnRate * (braking ? 1.3 : 1.0) * (1 - Math.min(0.45, Math.abs(this.speed) / 170));
+      this.rig.turnRate * (braking ? 1.32 : 1.0) * (1 - Math.min(0.62, Math.abs(this.speed) / 92));
     this.yaw += steerInput * steerRate * speedFactor * revSign * dt;
 
     // Compass heading movement: yaw=0 -> North (-Z), yaw=+PI/2 -> East (+X)
@@ -1894,15 +2126,16 @@ export class GoaRealEngine {
     if (bridgeY !== null) {
       this.surface = 'bridge';
     } else if (
-      nextLl.lat >= 15.492 &&
-      nextLl.lat <= 15.502 &&
-      nextLl.lon >= 73.822 &&
-      nextLl.lon <= 73.835
+      nextLl.lat >= 15.4955 &&
+      nextLl.lat <= 15.5005 &&
+      nextLl.lon >= 73.8285 &&
+      nextLl.lon <= 73.8345 &&
+      this.currentNearestRoad.toLowerCase().includes('fontainhas')
     ) {
       this.surface = 'cobble';
-    } else if (rawNext <= 3.6 && nextLl.lon < 73.816 && nextLl.lon > 73.72) {
+    } else if (rawNext <= 3.6 && nextLl.lon < 73.812 && nextLl.lon > 73.72) {
       this.surface = 'sand';
-    } else if (Math.abs(rawNext) > 2.2 && !this.autopilot && Math.abs(throttle) > 0 && this.currentNearestRoad.length === 0) {
+    } else if (this.currentNearestRoad.length === 0 || this.currentNearestRoad === 'Off-Road') {
       this.surface = 'offroad';
     } else {
       this.surface = 'asphalt';
@@ -1957,10 +2190,10 @@ export class GoaRealEngine {
     const maxGears = this.vehicleId === 'scooter' ? 1 : 6;
     if (this.speed < -0.5) {
       this.gear = -1;
-      this.rpm = Math.min(0.95, 0.22 + (spdAbs / 28) * 0.7);
+      this.rpm = Math.min(0.95, 0.22 + (spdAbs / 20) * 0.7);
     } else if (spdAbs < 0.8 && Math.abs(throttle) < 0.05) {
       this.gear = 0;
-      this.rpm = 0.12 + Math.sin(this.elapsed * 7) * 0.012;
+      this.rpm = 0.06 + Math.sin(this.elapsed * 7) * 0.012;
     } else {
       const gearFloat = Math.min(maxGears - 0.01, Math.max(0, speedFrac * maxGears * 0.92));
       this.gear = Math.max(1, Math.min(maxGears, Math.floor(gearFloat) + 1));
@@ -2092,35 +2325,35 @@ export class GoaRealEngine {
     });
 
     // True 3D chase camera anchored to exact vehicle elevation (stays locked on Atal Setu / New Zuari / hills!)
-    const speedRatio = Math.min(1, Math.abs(this.speed) / 145);
+    const speedRatio = Math.min(1, Math.abs(this.speed) / 82);
     const lookAheadM =
       this.cameraMode === 'hood'
-        ? 28 + Math.min(18, Math.abs(this.speed) * 0.14)
+        ? 24 + Math.min(16, Math.abs(this.speed) * 0.18)
         : this.cameraMode === 'aerial'
-          ? 16
-          : 9 + Math.min(13, Math.abs(this.speed) * 0.11);
+          ? 14
+          : 6 + Math.min(10, Math.abs(this.speed) * 0.12);
     const camCenterX = this.pos.x + Math.sin(this.yaw) * lookAheadM;
     const camCenterZ = this.pos.z - Math.cos(this.yaw) * lookAheadM;
     const ll = this.world.worldToLatLon(camCenterX, camCenterZ);
 
     const zoom =
       this.cameraMode === 'hood'
-        ? 20.15 - speedRatio * 0.35
+        ? 20.1 - speedRatio * 0.3
         : this.cameraMode === 'aerial'
-          ? 15.35
-          : 19.45 - speedRatio * 0.68;
+          ? 15.4
+          : 19.75 - speedRatio * 0.65;
     const pitch =
       this.cameraMode === 'hood'
         ? 79.5
         : this.cameraMode === 'aerial'
           ? 52
-          : 76.5 - speedRatio * 2.5;
+          : 74 - speedRatio * 2.2;
     const camElev =
       this.cameraMode === 'hood'
         ? this.altM + 1.85
         : this.cameraMode === 'aerial'
           ? this.altM
-          : this.altM + 0.6;
+          : this.altM + 0.65;
     const camRoll =
       this.cameraMode === 'aerial'
         ? 0
@@ -2165,6 +2398,20 @@ export class GoaRealEngine {
       }
     }
     if (bestP) this.currentNearestPlace = bestP.name;
+
+    // Live road name & off-road detection
+    if (this.onBridgeActive) {
+      this.currentNearestRoad =
+        this.currentBridgeName === 'atal'
+          ? 'Atal Setu Bridge'
+          : this.currentBridgeName === 'zuari'
+            ? 'New Zuari Bridge'
+            : 'Goa Bridge';
+    } else {
+      const snap = findNearestRoadSnap(this.world, this.pos.x, this.pos.z);
+      const snapDist = Math.hypot(snap.x - this.pos.x, snap.z - this.pos.z);
+      this.currentNearestRoad = snapDist <= 42 ? snap.name || 'Goa Road' : 'Off-Road';
+    }
 
     let changed = false;
     for (const lm of this.featuredLandmarks) {
@@ -2216,14 +2463,16 @@ export class GoaRealEngine {
       ? (this.landmarks3D?.sampleBridgeDeckHeight(ll.lat, ll.lon) ?? null) !== null
       : false;
     const elev = onBridge ? Math.max(rawElev, this.altM) : rawElev;
-    const deg = ((this.yaw * 180) / Math.PI + 360) % 360;
+    const deg = this.showcaseTarget
+      ? ((this.showcaseOrbitDeg % 360) + 360) % 360
+      : ((this.yaw * 180) / Math.PI + 360) % 360;
 
     this.onHud({
       ready: this.ready,
       started: this.started,
       loadingLabel: this.loadingLabel,
       loadingPct: this.loadingPct,
-      speedKmh: Math.round(Math.abs(this.speed) * 1.45),
+      speedKmh: Math.round(Math.abs(this.speed) * 3.6),
       headingDeg: Math.round(deg),
       elevationM: Math.round(elev),
       x: this.pos.x,
@@ -2269,6 +2518,10 @@ export class GoaRealEngine {
     this.vehicleFx = null;
     this.traffic3D?.dispose();
     this.traffic3D = null;
+    this.heroPlaces3D?.dispose();
+    this.heroPlaces3D = null;
+    this.transitHubs3D?.dispose();
+    this.transitHubs3D = null;
     this.towns3D?.dispose();
     this.towns3D = null;
     this.districts3D?.dispose();

@@ -4,8 +4,26 @@ import type { GoaPlace, TimeOfDay } from '../types/goa';
 
 export interface GoaMonumentsController {
   group: THREE.Group;
-  update: (elapsed: number, tod: TimeOfDay) => void;
+  setRiverVesselsVisible: (visible: boolean) => void;
+  update: (
+    elapsed: number,
+    tod: TimeOfDay,
+    camX?: number,
+    camZ?: number,
+    camZoom?: number,
+  ) => void;
   dispose: () => void;
+}
+
+interface MonumentZone {
+  obj: THREE.Object3D;
+  x: number;
+  z: number;
+  showR: number;
+  hideR: number;
+  minZoom: number;
+  hideZoom: number;
+  active: boolean;
 }
 
 interface HeritageEntry {
@@ -2115,10 +2133,7 @@ function buildCuratedCoconutPalms(
   m: MonumentMaterials,
   loc: ReturnType<typeof makeMercatorLocalizer>,
   getElevationM?: (lat: number, lon: number) => number,
-): THREE.Group {
-  const g = new THREE.Group();
-  g.name = 'coastal-coconut-palms';
-
+): Array<{ obj: THREE.Group; x: number; z: number }> {
   // Curved coconut trunk geometry via CatmullRomCurve3 + TubeGeometry (NO cones/spheres!)
   const curve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, -0.4, 0),
@@ -2139,7 +2154,7 @@ function buildCuratedCoconutPalms(
   }
   trunkGeo.computeVertexNormals();
 
-  // Merge 9 arched pinnate frond ribbon blades into a single crown BufferGeometry!
+  // Merge 11 arched pinnate frond ribbon blades into a single crown BufferGeometry!
   const crownPos: number[] = [];
   const crownUv: number[] = [];
   const crownIdx: number[] = [];
@@ -2178,50 +2193,80 @@ function buildCuratedCoconutPalms(
   crownGeo.setIndex(crownIdx);
   crownGeo.computeVertexNormals();
 
-  // Curated waterfront coordinates (lightweight & faithful: Panaji promenade, Miramar, Dona Paula, Aguada, Old Goa lawn)
-  const spots: Array<[number, number, number, number]> = [];
-  const addLine = (lat0: number, lon0: number, lat1: number, lon1: number, count: number, seed: number) => {
-    for (let i = 0; i < count; i++) {
-      const t = count === 1 ? 0.5 : i / (count - 1);
-      const jLat = Math.sin(seed + i * 3.7) * 0.00005;
-      const jLon = Math.cos(seed + i * 2.3) * 0.00005;
-      spots.push([lat0 + (lat1 - lat0) * t + jLat, lon0 + (lon1 - lon0) * t + jLon, 0.85 + ((i * 37) % 10) * 0.04, seed + i * 2.1]);
+  const makeSpots = (lines: Array<[number, number, number, number, number, number]>) => {
+    const spots: Array<[number, number, number, number]> = [];
+    for (const [lat0, lon0, lat1, lon1, count, seed] of lines) {
+      for (let i = 0; i < count; i++) {
+        const t = count === 1 ? 0.5 : i / (count - 1);
+        const jLat = Math.sin(seed + i * 3.7) * 0.00005;
+        const jLon = Math.cos(seed + i * 2.3) * 0.00005;
+        spots.push([lat0 + (lat1 - lat0) * t + jLat, lon0 + (lon1 - lon0) * t + jLon, 0.85 + ((i * 37) % 10) * 0.04, seed + i * 2.1]);
+      }
     }
+    return spots;
   };
 
-  // Panaji Mandovi riverfront DB Marg promenade
-  addLine(15.5008, 73.8220, 15.5006, 73.8278, 12, 1.2);
-  addLine(15.5000, 73.8295, 15.4995, 73.8355, 12, 4.1);
-  // Church Square flanks
-  addLine(15.4982, 73.8290, 15.4988, 73.8291, 4, 7.3);
-  // Miramar golden shoreline edge
-  addLine(15.4795, 73.8069, 15.4730, 73.8075, 18, 9.8);
-  // Dona Paula headland approach
-  addLine(15.4519, 73.8038, 15.4535, 73.8041, 8, 13.4);
-  // Old Goa grassy lawns between Se Cathedral & Bom Jesus
-  addLine(15.5015, 73.9110, 15.5028, 73.9128, 10, 17.6);
-  // Fort Aguada headland rim
-  addLine(15.4926, 73.7732, 15.4930, 73.7745, 7, 21.0);
+  // Split curated palm groves by locale so each culls cleanly at 6 km
+  const clusters: Array<{ name: string; lat: number; lon: number; spots: Array<[number, number, number, number]> }> = [
+    {
+      name: 'coastal-coconut-palms-panaji',
+      lat: 15.500,
+      lon: 73.829,
+      spots: makeSpots([
+        [15.5008, 73.8220, 15.5006, 73.8278, 12, 1.2],
+        [15.5000, 73.8295, 15.4995, 73.8355, 12, 4.1],
+        [15.4982, 73.8290, 15.4988, 73.8291, 4, 7.3],
+      ]),
+    },
+    {
+      name: 'coastal-coconut-palms-miramar',
+      lat: 15.476,
+      lon: 73.807,
+      spots: makeSpots([[15.4795, 73.8069, 15.4730, 73.8075, 18, 9.8]]),
+    },
+    {
+      name: 'coastal-coconut-palms-dona-paula',
+      lat: 15.4527,
+      lon: 73.804,
+      spots: makeSpots([[15.4519, 73.8038, 15.4535, 73.8041, 8, 13.4]]),
+    },
+    {
+      name: 'coastal-coconut-palms-old-goa',
+      lat: 15.5021,
+      lon: 73.9119,
+      spots: makeSpots([[15.5015, 73.9110, 15.5028, 73.9128, 10, 17.6]]),
+    },
+    {
+      name: 'coastal-coconut-palms-aguada',
+      lat: 15.4928,
+      lon: 73.7738,
+      spots: makeSpots([[15.4926, 73.7732, 15.4930, 73.7745, 7, 21.0]]),
+    },
+  ];
 
-  const trunks = new THREE.InstancedMesh(trunkGeo, m.palmBark, spots.length);
-  const crowns = new THREE.InstancedMesh(crownGeo, m.palmFrond, spots.length);
   const dummy = new THREE.Object3D();
-
-  for (let i = 0; i < spots.length; i++) {
-    const [lat, lon, scale, rot] = spots[i];
-    const p = loc.toLocal(lon, lat);
-    const y = getElevationM ? Math.max(0.2, getElevationM(lat, lon) - 0.8) : 1.0;
-    dummy.position.set(p.x, y, p.z);
-    dummy.rotation.set(0, rot, 0);
-    dummy.scale.setScalar(scale);
-    dummy.updateMatrix();
-    trunks.setMatrixAt(i, dummy.matrix);
-    crowns.setMatrixAt(i, dummy.matrix);
-  }
-  trunks.instanceMatrix.needsUpdate = true;
-  crowns.instanceMatrix.needsUpdate = true;
-  g.add(trunks, crowns);
-  return g;
+  return clusters.map((cluster) => {
+    const g = new THREE.Group();
+    g.name = cluster.name;
+    const trunks = new THREE.InstancedMesh(trunkGeo, m.palmBark, cluster.spots.length);
+    const crowns = new THREE.InstancedMesh(crownGeo, m.palmFrond, cluster.spots.length);
+    for (let i = 0; i < cluster.spots.length; i++) {
+      const [lat, lon, scale, rot] = cluster.spots[i];
+      const p = loc.toLocal(lon, lat);
+      const y = getElevationM ? Math.max(0.2, getElevationM(lat, lon) - 0.5) : 1.0;
+      dummy.position.set(p.x, y, p.z);
+      dummy.rotation.set(0, rot, 0);
+      dummy.scale.setScalar(scale);
+      dummy.updateMatrix();
+      trunks.setMatrixAt(i, dummy.matrix);
+      crowns.setMatrixAt(i, dummy.matrix);
+    }
+    trunks.instanceMatrix.needsUpdate = true;
+    crowns.instanceMatrix.needsUpdate = true;
+    g.add(trunks, crowns);
+    const center = loc.toLocal(cluster.lon, cluster.lat);
+    return { obj: g, x: center.x, z: center.z };
+  });
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2406,13 +2451,30 @@ export async function loadGoaMonuments3D(
   };
 
   const sampleGroundY = (lat: number, lon: number, fallback: number): number => {
-    return getElevationM ? Math.max(0, getElevationM(lat, lon) - 1.2) : fallback;
+    return getElevationM ? Math.max(0, getElevationM(lat, lon) - 0.35) : fallback;
+  };
+
+  const zones: MonumentZone[] = [];
+  const registerZone = (
+    obj: THREE.Object3D,
+    x: number,
+    z: number,
+    showR: number,
+    hideR: number,
+    minZoom: number,
+    hideZoom: number,
+  ): MonumentZone => {
+    const zEntry: MonumentZone = { obj, x, z, showR, hideR, minZoom, hideZoom, active: true };
+    zones.push(zEntry);
+    return zEntry;
   };
 
   const lighthouseBeams: THREE.Object3D[] = [];
-  const mooredVessels: MooredVessel[] = [];
-  const cruisingVessels: CruisingVessel[] = [];
+  const mooredVessels: Array<MooredVessel & { zone: MonumentZone }> = [];
+  const cruisingVessels: Array<CruisingVessel & { zone: MonumentZone }> = [];
   let mistPuffs: Array<{ mesh: THREE.Mesh; baseY: number; phase: number }> = [];
+  let aguadaZone: MonumentZone | null = null;
+  let dudhsagarZone: MonumentZone | null = null;
 
   // 1. Our Lady of the Immaculate Conception Church, Panaji (facing West toward Church Square!)
   const icCoords = findCoords('Immaculate Conception') ?? { lat: 15.498545, lon: 73.829736 };
@@ -2422,6 +2484,7 @@ export async function loadGoaMonuments3D(
     church.position.set(p.x, sampleGroundY(icCoords.lat, icCoords.lon, 6.0), p.z);
     church.rotation.y = -Math.PI / 2;
     group.add(church);
+    registerZone(church, p.x, p.z, 14000, 16000, 10.6, 9.9);
   }
 
   // 2. Fort Aguada & Authentic 1864 Old Lighthouse (+ 1976 Active Lighthouse!)
@@ -2439,6 +2502,7 @@ export async function loadGoaMonuments3D(
     );
     fort.position.set(p.x, sampleGroundY(aguadaCoords.lat, aguadaCoords.lon, 40), p.z);
     group.add(fort);
+    aguadaZone = registerZone(fort, p.x, p.z, 14000, 16000, 10.4, 9.7);
     const b1 = fort.getObjectByName('lighthouse-beam-1864');
     const b2 = fort.getObjectByName('lighthouse-beam-1976');
     if (b1) lighthouseBeams.push(b1);
@@ -2453,6 +2517,7 @@ export async function loadGoaMonuments3D(
     basilica.position.set(p.x, sampleGroundY(bomCoords.lat, bomCoords.lon, 18), p.z);
     basilica.rotation.y = -Math.PI / 2;
     group.add(basilica);
+    registerZone(basilica, p.x, p.z, 14000, 16000, 10.5, 9.8);
   }
 
   // 4. Se Cathedral (Old Goa, facing East toward Terreiro de Sabaio square!)
@@ -2463,6 +2528,7 @@ export async function loadGoaMonuments3D(
     cathedral.position.set(p.x, sampleGroundY(seCoords.lat, seCoords.lon, 18), p.z);
     cathedral.rotation.y = Math.PI / 2;
     group.add(cathedral);
+    registerZone(cathedral, p.x, p.z, 14000, 16000, 10.5, 9.8);
   }
 
   // 5. Reis Magos Fort, Cabo de Rama Fort & Terekhol Fort
@@ -2480,6 +2546,7 @@ export async function loadGoaMonuments3D(
     reis.position.set(p.x, sampleGroundY(reisCoords.lat, reisCoords.lon, 8), p.z);
     reis.rotation.y = Math.PI; // lower terrace facing south toward Mandovi!
     group.add(reis);
+    registerZone(reis, p.x, p.z, 14000, 16000, 10.5, 9.8);
   }
 
   const caboCoords = findCoords('Cabo de Rama Fort');
@@ -2494,6 +2561,7 @@ export async function loadGoaMonuments3D(
     });
     cabo.position.set(p.x, sampleGroundY(caboCoords.lat, caboCoords.lon, 32), p.z);
     group.add(cabo);
+    registerZone(cabo, p.x, p.z, 12000, 14000, 10.4, 9.7);
   }
 
   const terekholCoords = findCoords('Terekhol Fort');
@@ -2508,6 +2576,7 @@ export async function loadGoaMonuments3D(
     });
     terekhol.position.set(p.x, sampleGroundY(terekholCoords.lat, terekholCoords.lon, 24), p.z);
     group.add(terekhol);
+    registerZone(terekhol, p.x, p.z, 12000, 14000, 10.4, 9.7);
   }
 
   // 6. Dona Paula Viewpoint Jetty & Pavilion
@@ -2525,9 +2594,10 @@ export async function loadGoaMonuments3D(
       lenM = Math.max(58, Math.hypot(dx, dz));
     }
     const jetty = buildDonaPaulaJetty(m, lenM);
-    jetty.position.set(p0.x, -0.2, p0.z);
+    jetty.position.set(p0.x, 0.0, p0.z);
     jetty.rotation.y = rotY;
     group.add(jetty);
+    registerZone(jetty, p0.x, p0.z, 12000, 14000, 10.6, 9.9);
   }
 
   // 7. Dudhsagar Falls (4-tier basalt cliffs + 7-arch railway viaduct!)
@@ -2538,6 +2608,7 @@ export async function loadGoaMonuments3D(
     fallsGroup.position.set(p.x, sampleGroundY(dudhCoords.lat, dudhCoords.lon, 190), p.z);
     fallsGroup.rotation.y = -Math.PI / 2; // face West down Mandovi gorge!
     group.add(fallsGroup);
+    dudhsagarZone = registerZone(fallsGroup, p.x, p.z, 16000, 18500, 10.0, 9.3);
     mistPuffs = puffs;
   }
 
@@ -2569,7 +2640,8 @@ export async function loadGoaMonuments3D(
     vessel.position.set(p.x, 0.25, p.z);
     vessel.rotation.y = s.rotY;
     group.add(vessel);
-    mooredVessels.push({ group: vessel, baseY: 0.25, phase: s.phase });
+    const zone = registerZone(vessel, p.x, p.z, 9000, 11000, 11.0, 10.2);
+    mooredVessels.push({ group: vessel, baseY: 0.25, phase: s.phase, zone });
   }
 
   const cruiseSpecs: Array<{
@@ -2608,6 +2680,15 @@ export async function loadGoaMonuments3D(
 
     vessel.position.set(p0.x, 0.22, p0.z);
     group.add(vessel);
+    const zone = registerZone(
+      vessel,
+      (p0.x + p1.x) * 0.5,
+      (p0.z + p1.z) * 0.5,
+      9000,
+      11000,
+      11.0,
+      10.2,
+    );
     cruisingVessels.push({
       group: vessel,
       x0: p0.x,
@@ -2617,11 +2698,16 @@ export async function loadGoaMonuments3D(
       speed: c.speed,
       phase: c.phase,
       wakeMeshes: [wakeMesh],
+      zone,
     });
   }
 
-  // 9. Lightweight curated Coastal Coconut Palms (2 InstancedMesh draw calls!)
-  group.add(buildCuratedCoconutPalms(m, loc, getElevationM));
+  // 9. Lightweight curated Coastal Coconut Palms split per locale (6 km culling!)
+  const palmClusters = buildCuratedCoconutPalms(m, loc, getElevationM);
+  for (const pc of palmClusters) {
+    group.add(pc.obj);
+    registerZone(pc.obj, pc.x, pc.z, 6000, 7500, 11.6, 10.8);
+  }
 
   // Disable frustum culling for MapLibre's custom Mercator projectionMatrix
   group.traverse((o) => {
@@ -2651,46 +2737,100 @@ export async function loadGoaMonuments3D(
     m.navWhite.emissiveIntensity = navInt;
   };
 
+  let riverVesselsVisible = true;
+  const setRiverVesselsVisible = (visible: boolean) => {
+    riverVesselsVisible = visible;
+    for (const mv of mooredVessels) mv.group.visible = visible && mv.zone.active;
+    for (const cv of cruisingVessels) cv.group.visible = visible && cv.zone.active;
+  };
+
   let lastTod: TimeOfDay | null = null;
-  const update = (elapsed: number, tod: TimeOfDay) => {
-    // Dual-speed waterfall parallax scroll
-    waterfallTexA.offset.y = -(elapsed * 0.42) % 1;
-    waterfallTexB.offset.y = -(elapsed * 0.28) % 1;
-    // Wake foam trailing behind cruising Mandovi boats
-    wakeTex.offset.y = (elapsed * 0.55) % 1;
+  const update = (
+    elapsed: number,
+    tod: TimeOfDay,
+    camX?: number,
+    camZ?: number,
+    camZoom?: number,
+  ) => {
+    const hasCam =
+      typeof camX === 'number' &&
+      Number.isFinite(camX) &&
+      typeof camZ === 'number' &&
+      Number.isFinite(camZ);
+    const hasZoom = typeof camZoom === 'number' && Number.isFinite(camZoom);
 
-    // Gentle rising & breathing Dudhsagar mist planes
-    for (const puff of mistPuffs) {
-      puff.mesh.position.y = puff.baseY + Math.sin(elapsed * 0.55 + puff.phase) * 4.5;
-      puff.mesh.scale.setScalar(0.95 + Math.sin(elapsed * 0.4 + puff.phase) * 0.09);
+    let anyActive = false;
+    for (const z of zones) {
+      if (hasCam) {
+        const dist = Math.hypot(camX - z.x, camZ - z.z);
+        const canShow = dist <= z.showR && (!hasZoom || camZoom >= z.minZoom);
+        const shouldHide = dist > z.hideR || (hasZoom && camZoom < z.hideZoom);
+        if (z.active && shouldHide) z.active = false;
+        else if (!z.active && canShow) z.active = true;
+      } else if (hasZoom) {
+        if (z.active && camZoom < z.hideZoom) z.active = false;
+        else if (!z.active && camZoom >= z.minZoom) z.active = true;
+      } else {
+        z.active = true;
+      }
+      z.obj.visible = z.active;
+      if (z.active) anyActive = true;
     }
 
-    // Rotating volumetric lighthouse beams (visible dawn/sunset/night)
-    for (let i = 0; i < lighthouseBeams.length; i++) {
-      lighthouseBeams[i].rotation.y = elapsed * (i === 0 ? 0.68 : -0.82);
-      lighthouseBeams[i].visible = tod !== 'noon';
+    if (!riverVesselsVisible) {
+      for (const mv of mooredVessels) mv.group.visible = false;
+      for (const cv of cruisingVessels) cv.group.visible = false;
     }
 
-    // Gentle wave roll & bob on moored casino ships
-    for (const mv of mooredVessels) {
-      mv.group.rotation.z = Math.sin(elapsed * 0.78 + mv.phase) * 0.022;
-      mv.group.position.y = mv.baseY + Math.sin(elapsed * 1.05 + mv.phase) * 0.16;
+    if (!anyActive) return;
+
+    // Dual-speed waterfall parallax scroll & mist only when Dudhsagar is visible
+    if (dudhsagarZone?.active) {
+      waterfallTexA.offset.y = -(elapsed * 0.42) % 1;
+      waterfallTexB.offset.y = -(elapsed * 0.28) % 1;
+      for (const puff of mistPuffs) {
+        puff.mesh.position.y = puff.baseY + Math.sin(elapsed * 0.55 + puff.phase) * 4.5;
+        puff.mesh.scale.setScalar(0.95 + Math.sin(elapsed * 0.4 + puff.phase) * 0.09);
+      }
     }
 
-    // Smooth cruising sunset vessels with bow pointed cleanly along velocity vector (+Z local!)
-    for (const cv of cruisingVessels) {
-      const cycle = (elapsed * cv.speed + cv.phase) % 2;
-      const forward = cycle <= 1;
-      const u = forward ? cycle : 2 - cycle;
-      const x = cv.x0 + (cv.x1 - cv.x0) * u;
-      const z = cv.z0 + (cv.z1 - cv.z0) * u;
-      cv.group.position.set(x, 0.22 + Math.sin(elapsed * 1.3 + cv.phase) * 0.14, z);
-      const dx = forward ? cv.x1 - cv.x0 : cv.x0 - cv.x1;
-      const dz = forward ? cv.z1 - cv.z0 : cv.z0 - cv.z1;
-      cv.group.rotation.y = Math.atan2(dx, dz);
-      cv.group.rotation.z = Math.sin(elapsed * 1.15 + cv.phase) * 0.022;
-      for (const wm of cv.wakeMeshes) {
-        wm.scale.x = 0.94 + Math.sin(elapsed * 2.2 + cv.phase) * 0.07;
+    // Rotating volumetric lighthouse beams only when Fort Aguada is visible
+    if (aguadaZone?.active) {
+      for (let i = 0; i < lighthouseBeams.length; i++) {
+        lighthouseBeams[i].rotation.y = elapsed * (i === 0 ? 0.68 : -0.82);
+        lighthouseBeams[i].visible = tod !== 'noon';
+      }
+    }
+
+    // Gentle wave roll & bob on visible moored casino ships
+    if (riverVesselsVisible) {
+      for (const mv of mooredVessels) {
+        if (!mv.zone.active) continue;
+        mv.group.rotation.z = Math.sin(elapsed * 0.78 + mv.phase) * 0.022;
+        mv.group.position.y = mv.baseY + Math.sin(elapsed * 1.05 + mv.phase) * 0.16;
+      }
+
+      // Smooth cruising sunset vessels & wake scroll only when visible
+      let anyCruisingVisible = false;
+      for (const cv of cruisingVessels) {
+        if (!cv.zone.active) continue;
+        anyCruisingVisible = true;
+        const cycle = (elapsed * cv.speed + cv.phase) % 2;
+        const forward = cycle <= 1;
+        const u = forward ? cycle : 2 - cycle;
+        const x = cv.x0 + (cv.x1 - cv.x0) * u;
+        const z = cv.z0 + (cv.z1 - cv.z0) * u;
+        cv.group.position.set(x, 0.22 + Math.sin(elapsed * 1.3 + cv.phase) * 0.14, z);
+        const dx = forward ? cv.x1 - cv.x0 : cv.x0 - cv.x1;
+        const dz = forward ? cv.z1 - cv.z0 : cv.z0 - cv.z1;
+        cv.group.rotation.y = Math.atan2(dx, dz);
+        cv.group.rotation.z = Math.sin(elapsed * 1.15 + cv.phase) * 0.022;
+        for (const wm of cv.wakeMeshes) {
+          wm.scale.x = 0.94 + Math.sin(elapsed * 2.2 + cv.phase) * 0.07;
+        }
+      }
+      if (anyCruisingVisible) {
+        wakeTex.offset.y = (elapsed * 0.55) % 1;
       }
     }
 
@@ -2723,5 +2863,5 @@ export async function loadGoaMonuments3D(
   };
 
   applyTodLighting('sunset');
-  return { group, update, dispose };
+  return { group, setRiverVesselsVisible, update, dispose };
 }

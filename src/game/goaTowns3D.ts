@@ -9,7 +9,14 @@ import type { TimeOfDay } from '../types/goa';
 
 export interface GoaTownsController {
   group: THREE.Group;
-  update: (elapsed: number, tod: TimeOfDay, vectorMode?: boolean) => void;
+  update: (
+    elapsed: number,
+    tod: TimeOfDay,
+    isVectorMode?: boolean,
+    playerWorldX?: number,
+    playerWorldZ?: number,
+    camZoom?: number,
+  ) => void;
   dispose: () => void;
 }
 
@@ -124,8 +131,42 @@ const PANAJI_CORE_SKIP = {
   lonMax: 73.840,
 };
 
-const FOUNDATION_DEPTH_M = 3.0;
+// Clear-zone exclusions around bespoke hero landmarks (goaHeroPlaces3D.ts)
+// so generic OSM footprints never duplicate or clip into hero monuments/squares.
+const HERO_CLEAR_ZONES: Array<{ lat: number; lon: number; radiusM: number }> = [
+  { lat: 15.505773, lon: 73.91362, radiusM: 25 }, // Arch of Viceroys
+  { lat: 15.505623, lon: 73.915207, radiusM: 60 }, // Church of St. Cajetan + east terrace
+  { lat: 15.501839, lon: 73.907651, radiusM: 48 }, // Convent of Santa Monica
+  { lat: 15.44485, lon: 73.96635, radiusM: 55 }, // Shri Mangueshi Temple
+  { lat: 15.39615, lon: 73.98549, radiusM: 55 }, // Shri Shanta Durga Temple
+  { lat: 15.40645, lon: 74.00005, radiusM: 45 }, // Safa Shahouri Mosque
+  { lat: 15.50945, lon: 73.83735, radiusM: 85 }, // Goa Legislative Assembly & Secretariat
+  { lat: 15.28175, lon: 73.95915, radiusM: 62 }, // Holy Spirit Church & Largo de Igreja
+  { lat: 15.2737, lon: 73.9579, radiusM: 45 }, // Margao Municipal Garden
+  { lat: 15.58855, lon: 73.8120, radiusM: 52 }, // Mapusa Municipal Market
+];
+
+const FOUNDATION_DEPTH_M = 5.5;
 const MAX_SLOPE_SPAN_CLAMP_M = 7.0;
+
+const TOWN_LOAD_PAD_M = 5500;
+const TOWN_HIDE_PAD_M = 8500;
+const TOWN_LOAD_MIN_ZOOM = 11.4;
+const TOWN_HIDE_MIN_ZOOM = 10.6;
+
+interface TownRegion {
+  id: string;
+  index: number;
+  centerLat: number;
+  centerLon: number;
+  centerX: number;
+  centerZ: number;
+  radiusM: number;
+  rawTown: TownRaw;
+  builtGroup: THREE.Group | null;
+  active: boolean;
+  geos: THREE.BufferGeometry[];
+}
 
 const ALL_TOWN_IDS = [
   'porvorim-betim',
@@ -271,6 +312,20 @@ function inPanajiCore(lat: number, lon: number): boolean {
     lon >= PANAJI_CORE_SKIP.lonMin &&
     lon <= PANAJI_CORE_SKIP.lonMax
   );
+}
+
+function inHeroClearZone(cLat: number, cLon: number, ring: Array<[number, number]>): boolean {
+  for (const z of HERO_CLEAR_ZONES) {
+    const cd = Math.hypot((cLat - z.lat) * 110650, (cLon - z.lon) * 107271.9);
+    if (cd <= z.radiusM) return true;
+    const edgeCutoff = z.radiusM * 0.65;
+    for (const [lon, lat] of ring) {
+      if (Math.hypot((lat - z.lat) * 110650, (lon - z.lon) * 107271.9) <= edgeCutoff) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /** Negative signed area => CCW in Shape (x, -z) plane => outward normals after rotateX(-PI/2). */
@@ -2477,32 +2532,68 @@ export async function loadGoaTowns3D(
     towns = [...towns, ...buildFallbackTowns(loadedIds)];
   }
 
-  // Batched geometry buckets (~15 merged draw calls + 7 InstancedMesh layers)
-  const villaWallGeos: THREE.BufferGeometry[] = [];
-  const cottageWallGeos: THREE.BufferGeometry[] = [];
-  const aptWallGeos: THREE.BufferGeometry[] = [];
-  const commWallGeos: THREE.BufferGeometry[] = [];
-  const resortWallGeos: THREE.BufferGeometry[] = [];
-  const warehouseWallGeos: THREE.BufferGeometry[] = [];
-  const chapelWallGeos: THREE.BufferGeometry[] = [];
-  const templeWallGeos: THREE.BufferGeometry[] = [];
-  const lateriteGeos: THREE.BufferGeometry[] = [];
-  const terracottaGeos: THREE.BufferGeometry[] = [];
-  const concreteFlatGeos: THREE.BufferGeometry[] = [];
-  const trimAccentGeos: THREE.BufferGeometry[] = [];
-  const timberGeos: THREE.BufferGeometry[] = [];
-  const awningGeos: THREE.BufferGeometry[] = [];
-  const metalRoofGeos: THREE.BufferGeometry[] = [];
-  const poolGeos: THREE.BufferGeometry[] = [];
-  const lampGlowGeos: THREE.BufferGeometry[] = [];
+  // Build lightweight region descriptors only — zero geometry created on boot!
+  const regions: TownRegion[] = towns.map((town, index) => {
+    const rawBuildings = town.buildings ?? [];
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    let sumLat = 0;
+    let sumLon = 0;
+    let count = 0;
 
-  const sintexItems: InstanceTransform[] = [];
-  const solarItems: InstanceTransform[] = [];
-  const acItems: InstanceTransform[] = [];
-  const palmTrunkItems: InstanceTransform[] = [];
-  const palmFrondItems: InstanceTransform[] = [];
-  const rainTrunkItems: InstanceTransform[] = [];
-  const rainCrownItems: InstanceTransform[] = [];
+    for (const raw of rawBuildings) {
+      if (!Array.isArray(raw.ring) || raw.ring.length < 3) continue;
+      for (const [lon, lat] of raw.ring) {
+        if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+        const lp = loc.toLocal(lon, lat);
+        if (lp.x < minX) minX = lp.x;
+        if (lp.x > maxX) maxX = lp.x;
+        if (lp.z < minZ) minZ = lp.z;
+        if (lp.z > maxZ) maxZ = lp.z;
+        sumLat += lat;
+        sumLon += lon;
+        count++;
+      }
+    }
+
+    let centerX: number;
+    let centerZ: number;
+    let centerLat: number;
+    let centerLon: number;
+    let radiusM: number;
+
+    if (count > 0 && Number.isFinite(minX) && Number.isFinite(maxX)) {
+      centerX = (minX + maxX) * 0.5;
+      centerZ = (minZ + maxZ) * 0.5;
+      const ll = loc.toLatLon(centerX, centerZ);
+      centerLat = Number.isFinite(ll.lat) ? ll.lat : sumLat / count;
+      centerLon = Number.isFinite(ll.lon) ? ll.lon : sumLon / count;
+      radiusM = Math.max(400, Math.min(9000, Math.hypot(maxX - minX, maxZ - minZ) * 0.5 + 150));
+    } else {
+      const lp = loc.toLocal(town.lon, town.lat);
+      centerX = lp.x;
+      centerZ = lp.z;
+      centerLat = town.lat;
+      centerLon = town.lon;
+      radiusM = 800;
+    }
+
+    return {
+      id: town.id,
+      index,
+      centerLat,
+      centerLon,
+      centerX,
+      centerZ,
+      radiusM,
+      rawTown: town,
+      builtGroup: null,
+      active: false,
+      geos: [],
+    };
+  });
 
   const overlapsBridge = (lat: number, lon: number, pts: PtXZ[]): boolean => {
     if (!sampleBridgeDeckHeight) return false;
@@ -2514,348 +2605,8 @@ export async function loadGoaTowns3D(
     return false;
   };
 
-  let bldgIndex = 0;
-  for (const town of towns) {
-    const rawBuildings = town.buildings ?? [];
-    const townCenters: Array<{ x: number; z: number; r: number }> = [];
-    const acceptedForTrees: Array<{ cx: number; cz: number; frame: FootprintFrame; t: BuildingType; seed: number }> = [];
-
-    for (const raw of rawBuildings) {
-      bldgIndex++;
-      if (!Array.isArray(raw.ring) || raw.ring.length < 3) continue;
-
-      const pts: PtXZ[] = [];
-      let minY = Infinity;
-      let maxY = -Infinity;
-      let sumLat = 0;
-      let sumLon = 0;
-
-      for (const [lon, lat] of raw.ring) {
-        if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
-        const lp = loc.toLocal(lon, lat);
-        pts.push(lp);
-        sumLat += lat;
-        sumLon += lon;
-        const ey = Math.max(0.15, getElevationM(lat, lon));
-        if (ey < minY) minY = ey;
-        if (ey > maxY) maxY = ey;
-      }
-      if (pts.length > 3 && Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].z - pts[pts.length - 1].z) < 0.2) {
-        pts.pop();
-        sumLat -= raw.ring[raw.ring.length - 1][1];
-        sumLon -= raw.ring[raw.ring.length - 1][0];
-      }
-      if (pts.length < 3) continue;
-
-      const cLat = sumLat / pts.length;
-      const cLon = sumLon / pts.length;
-      if (inPanajiCore(cLat, cLon)) continue;
-
-      const signed = signedAreaXZ(pts);
-      const area = Math.abs(signed);
-      if (area < 14 || area > 9500) continue;
-      if (signed > 0) pts.reverse();
-
-      const cElev = Math.max(0.15, getElevationM(cLat, cLon));
-      if (cElev < minY) minY = cElev;
-      if (cElev > maxY) maxY = cElev;
-
-      if (overlapsBridge(cLat, cLon, pts)) continue;
-
-      const frame = computeFootprintFrame(pts);
-      const edges = computeEdgeInfos(pts);
-      const seed = bldgIndex * 1.618 + frame.cx * 0.013 + frame.cz * 0.017;
-      const rawH = typeof raw.h === 'number' && Number.isFinite(raw.h) ? raw.h : 7.0;
-      const t = normalizeType(raw.t, town.id, rawH, area);
-      const rKind = normalizeRoof(raw.r, t, hashSeed(seed * 3.1));
-      const cIdx = Math.max(0, Math.min(7, Math.floor(typeof raw.c === 'number' ? raw.c : hashSeed(seed * 5.3) * 8)));
-      const wallHex = PALETTES[t][cIdx];
-      const roofHex = TERRACOTTA_VARIANTS[Math.floor(hashSeed(seed * 4.7) * TERRACOTTA_VARIANTS.length)];
-
-      // Anchor EVERY base -3.0m below minY so ZERO houses ever float on hillsides!
-      const baseBottom = minY - FOUNDATION_DEPTH_M;
-      const groundY = minY + Math.min(maxY - minY, MAX_SLOPE_SPAN_CLAMP_M);
-
-      const hClamped =
-        t === 'cottage'
-          ? Math.max(3.8, Math.min(5.8, rawH))
-          : t === 'villa'
-            ? Math.max(5.0, Math.min(9.5, rawH))
-            : t === 'apartment'
-              ? Math.max(11.0, Math.min(26.5, rawH))
-              : t === 'commercial'
-                ? Math.max(6.8, Math.min(15.5, rawH))
-                : t === 'resort'
-                  ? Math.max(5.2, Math.min(15.0, rawH))
-                  : t === 'warehouse'
-                    ? Math.max(5.0, Math.min(9.8, rawH))
-                    : t === 'chapel'
-                      ? Math.max(6.2, Math.min(9.5, rawH))
-                      : Math.max(5.2, Math.min(8.6, rawH));
-
-      const eaveY = groundY + hClamped;
-      const span = Math.min(frame.lenU, frame.lenV);
-      const ridgeH = Math.max(1.4, Math.min(4.2, span * 0.34));
-      const areaRatio = area / Math.max(1, frame.lenU * frame.lenV);
-
-      townCenters.push({ x: frame.cx, z: frame.cz, r: Math.hypot(frame.lenU, frame.lenV) * 0.5 + 1.8 });
-
-      if (t === 'villa' || t === 'cottage' || t === 'resort') {
-        acceptedForTrees.push({ cx: frame.cx, cz: frame.cz, frame, t, seed });
-      }
-
-      if (t === 'villa') {
-        const plinthTop = groundY + 1.05;
-        lateriteGeos.push(buildWallRingGeo(expandPolygon(pts, 0.18), baseBottom, plinthTop, 3.2, 3.2, groundY, 0x9c503a, false));
-        villaWallGeos.push(buildWallRingGeo(pts, plinthTop - 0.05, eaveY, 7.6, 7.2, plinthTop, wallHex, false));
-        appendHipRoof(pts, eaveY, ridgeH, 0.9, roofHex, terracottaGeos, timberGeos);
-        appendBalcaoPorch(edges, baseBottom, groundY, true, roofHex, lateriteGeos, terracottaGeos, trimAccentGeos, timberGeos);
-      } else if (t === 'cottage') {
-        const dadoTop = groundY + 1.25;
-        lateriteGeos.push(buildWallRingGeo(expandPolygon(pts, 0.14), baseBottom, dadoTop, 2.8, 2.8, groundY, 0x984c36, false));
-        cottageWallGeos.push(buildWallRingGeo(pts, dadoTop - 0.05, eaveY, 6.2, 3.9, dadoTop, wallHex, false));
-        if (rKind === 'gable' && areaRatio >= 0.72) {
-          appendGableRoof(pts, frame, eaveY, Math.min(3.1, Math.max(1.3, span * 0.38)), 0.72, roofHex, wallHex, terracottaGeos, cottageWallGeos, timberGeos, false);
-        } else {
-          appendHipRoof(pts, eaveY, Math.min(3.0, ridgeH), 0.72, roofHex, terracottaGeos, timberGeos);
-        }
-        appendBalcaoPorch(edges, baseBottom, groundY, false, roofHex, lateriteGeos, terracottaGeos, trimAccentGeos, timberGeos);
-      } else if (t === 'apartment') {
-        aptWallGeos.push(buildWallRingGeo(pts, baseBottom, eaveY, 9.6, 12.8, groundY, wallHex, false));
-        appendFlatRoofWithParapet(pts, frame, eaveY, seed, hashSeed(seed * 3.9) > 0.32, 0xb2b6bc, 0xe4e0d8, concreteFlatGeos);
-
-        // Black cylindrical Sintex water tanks & angled blue solar water-heater panels on flat roofs!
-        const tankCount = area > 260 ? 2 : 1;
-        for (let k = 0; k < tankCount; k++) {
-          const offU = frame.midU + (k === 0 ? -0.22 : 0.24) * frame.lenU;
-          const offV = frame.midV + (hashSeed(seed * (4.1 + k)) - 0.5) * frame.lenV * 0.36;
-          const tx = frame.cx + frame.ux * offU + frame.vx * offV;
-          const tz = frame.cz + frame.uz * offU + frame.vz * offV;
-          if (pointInRing(tx, tz, pts) && minEdgeDist(tx, tz, pts) > 1.25) {
-            sintexItems.push({
-              x: tx,
-              y: eaveY,
-              z: tz,
-              rotY: hashSeed(seed + k) * Math.PI * 2,
-              sx: 0.9 + hashSeed(seed * 2.1 + k) * 0.35,
-              sy: 0.9 + hashSeed(seed * 2.3 + k) * 0.25,
-              sz: 0.9 + hashSeed(seed * 2.1 + k) * 0.35,
-              color: 0x1d2024,
-            });
-          }
-        }
-        if (area >= 120 && hashSeed(seed * 5.7) > 0.26) {
-          const offU = frame.midU + (hashSeed(seed * 6.3) - 0.5) * frame.lenU * 0.28;
-          const offV = frame.midV - 0.2 * frame.lenV;
-          const sx = frame.cx + frame.ux * offU + frame.vx * offV;
-          const sz = frame.cz + frame.uz * offU + frame.vz * offV;
-          if (pointInRing(sx, sz, pts) && minEdgeDist(sx, sz, pts) > 1.55) {
-            solarItems.push({
-              x: sx,
-              y: eaveY,
-              z: sz,
-              rotY: 0, // facing south towards tropical sun
-              sx: 1.0,
-              sy: 1.0,
-              sz: 1.0,
-              color: 0xffffff,
-            });
-          }
-        }
-
-        // Split AC condenser boxes tucked cleanly on side facade
-        if (edges.length > 0 && hashSeed(seed * 7.7) > 0.35) {
-          const e = edges[Math.floor(hashSeed(seed * 8.1) * edges.length)];
-          if (e.len > 4.5) {
-            const acCount = hClamped > 15 ? 2 : 1;
-            for (let a = 0; a < acCount; a++) {
-              const fy = groundY + 4.8 + a * 6.2;
-              if (fy + 1.0 > eaveY) continue;
-              const uOff = (a - 0.5 * (acCount - 1)) * 2.4;
-              acItems.push({
-                x: (e.a.x + e.b.x) * 0.5 + e.tx * uOff + e.nx * 0.2,
-                y: fy,
-                z: (e.a.z + e.b.z) * 0.5 + e.tz * uOff + e.nz * 0.2,
-                rotY: Math.atan2(e.nx, e.nz),
-                sx: 1,
-                sy: 1,
-                sz: 1,
-                color: 0xffffff,
-              });
-            }
-          }
-        }
-      } else if (t === 'commercial') {
-        commWallGeos.push(buildCommercialWallsGeo(pts, baseBottom, groundY, eaveY, wallHex));
-        appendFlatRoofWithParapet(pts, frame, eaveY, seed, false, 0xb0b4b9, 0xe8e2d4, concreteFlatGeos);
-        appendShopAwning(edges, groundY, seed, awningGeos);
-
-        if (edges.length > 0 && hashSeed(seed * 9.3) > 0.45) {
-          const e = edges[0];
-          if (e.len > 4.0) {
-            acItems.push({
-              x: (e.a.x + e.b.x) * 0.5 + e.nx * 0.2,
-              y: groundY + 4.6,
-              z: (e.a.z + e.b.z) * 0.5 + e.nz * 0.2,
-              rotY: Math.atan2(e.nx, e.nz),
-              sx: 0.95,
-              sy: 0.95,
-              sz: 0.95,
-              color: 0xffffff,
-            });
-          }
-        }
-      } else if (t === 'resort') {
-        resortWallGeos.push(buildWallRingGeo(pts, baseBottom, eaveY, 8.8, 9.6, groundY, wallHex, false));
-        if (rKind === 'flat' || area >= 220) {
-          appendFlatRoofWithParapet(pts, frame, eaveY, seed, false, 0xcabca6, 0xf5f1e7, concreteFlatGeos);
-          // Warm timber rooftop pergola slats on wider resort hotels
-          if (frame.lenU >= 7.5 && frame.lenV >= 6.0) {
-            const pLen = Math.min(7.5, frame.lenU * 0.52);
-            const pWid = Math.min(5.2, frame.lenV * 0.44);
-            const px = frame.cx + frame.ux * (frame.midU - frame.lenU * 0.14) + frame.vx * frame.midV;
-            const pz = frame.cz + frame.uz * (frame.midU - frame.lenU * 0.14) + frame.vz * frame.midV;
-            if (pointInRing(px, pz, pts) && minEdgeDist(px, pz, pts) > 2.2) {
-              // 4 corner pergola posts
-              for (const su of [-0.46, 0.46]) {
-                for (const sv of [-0.46, 0.46]) {
-                  timberGeos.push(
-                    buildOrientedBox(
-                      px + frame.ux * su * pLen + frame.vx * sv * pWid,
-                      eaveY + 1.4,
-                      pz + frame.uz * su * pLen + frame.vz * sv * pWid,
-                      frame.ux,
-                      frame.uz,
-                      0.2,
-                      2.8,
-                      0.2,
-                      2.0,
-                      0x6b472c,
-                    ),
-                  );
-                }
-              }
-              // Timber pergola overhead slat bars
-              for (let s = -2; s <= 2; s++) {
-                timberGeos.push(
-                  buildOrientedBox(
-                    px + frame.ux * (s * pLen * 0.2),
-                    eaveY + 2.82,
-                    pz + frame.uz * (s * pLen * 0.2),
-                    frame.ux,
-                    frame.uz,
-                    0.22,
-                    0.16,
-                    pWid + 0.35,
-                    2.0,
-                    0x7d5536,
-                  ),
-                );
-              }
-            }
-          }
-          // Subtle turquoise plunge-pool deck inlay on wider coastal resorts!
-          if (area >= 180) {
-            const poolU = frame.midU + frame.lenU * 0.18;
-            const poolX = frame.cx + frame.ux * poolU + frame.vx * frame.midV;
-            const poolZ = frame.cz + frame.uz * poolU + frame.vz * frame.midV;
-            const pl = Math.min(6.4, frame.lenU * 0.32);
-            const pw = Math.min(3.8, frame.lenV * 0.34);
-            if (pointInRing(poolX, poolZ, pts) && minEdgeDist(poolX, poolZ, pts) > 2.2) {
-              timberGeos.push(buildOrientedBox(poolX, eaveY + 0.08, poolZ, frame.ux, frame.uz, pl + 1.1, 0.14, pw + 1.1, 2.2, 0xa87d54));
-              poolGeos.push(buildOrientedBox(poolX, eaveY + 0.16, poolZ, frame.ux, frame.uz, pl, 0.06, pw, 4.0, 0x24aec2));
-            }
-          }
-        } else {
-          appendHipRoof(pts, eaveY, Math.min(3.6, ridgeH), 0.85, roofHex, terracottaGeos, timberGeos);
-        }
-      } else if (t === 'warehouse') {
-        const metalHex = METAL_ROOF_VARIANTS[Math.floor(hashSeed(seed * 6.9) * METAL_ROOF_VARIANTS.length)];
-        warehouseWallGeos.push(buildWallRingGeo(pts, baseBottom, eaveY, 12.0, hClamped, groundY, wallHex, false));
-        if (rKind === 'shed' || areaRatio < 0.72) {
-          appendShedRoof(frame, eaveY, Math.min(2.6, Math.max(1.1, frame.lenV * 0.14)), 0.55, metalHex, metalRoofGeos, warehouseWallGeos, wallHex);
-        } else {
-          appendGableRoof(pts, frame, eaveY, Math.min(2.9, Math.max(1.2, span * 0.22)), 0.55, metalHex, wallHex, metalRoofGeos, warehouseWallGeos, timberGeos, true);
-        }
-      } else if (t === 'chapel') {
-        const trimHex = CHAPEL_TRIM_PALETTE[Math.floor(hashSeed(seed * 11.1) * CHAPEL_TRIM_PALETTE.length)];
-        const plinthTop = groundY + 0.75;
-        lateriteGeos.push(buildWallRingGeo(expandPolygon(pts, 0.2), baseBottom, plinthTop, 3.0, 3.0, groundY, 0x9b4f39, false));
-        chapelWallGeos.push(buildWallRingGeo(pts, plinthTop - 0.05, eaveY, 7.2, hClamped, plinthTop, wallHex, false));
-        const chapRidgeH = Math.min(3.8, Math.max(2.0, span * 0.36));
-        appendGableRoof(pts, frame, eaveY, chapRidgeH, 0.7, roofHex, 0xf8f6f1, terracottaGeos, chapelWallGeos, timberGeos, false);
-        appendChapelBaroqueFront(frame, groundY, eaveY, chapRidgeH, trimHex, chapelWallGeos, trimAccentGeos, lampGlowGeos);
-      } else {
-        // temple (Ponda / Mangeshi / Shanta Durga authentic Goan style!)
-        const plinthTop = groundY + 0.9;
-        lateriteGeos.push(buildWallRingGeo(expandPolygon(pts, 0.24), baseBottom, plinthTop, 3.2, 3.2, groundY, 0x984c36, false));
-        templeWallGeos.push(buildWallRingGeo(pts, plinthTop - 0.05, eaveY, 7.4, hClamped, plinthTop, wallHex, false));
-        appendHipRoof(pts, eaveY, Math.min(3.2, Math.max(1.6, span * 0.3)), 0.72, roofHex, terracottaGeos, timberGeos);
-        appendTempleShikharaAndDeepstambh(
-          frame,
-          baseBottom,
-          groundY,
-          eaveY,
-          area,
-          town.id === 'ponda',
-          wallHex,
-          templeWallGeos,
-          terracottaGeos,
-          lateriteGeos,
-          trimAccentGeos,
-          lampGlowGeos,
-        );
-      }
-    }
-
-    // Populate instanced courtyard coconut palms & rain trees around villas, cottages & resorts!
-    for (const src of acceptedForTrees) {
-      if (hashSeed(src.seed * 13.3) > (src.t === 'resort' ? 0.68 : 0.42)) continue;
-      const tries = src.t === 'resort' ? 2 : 1;
-      for (let ti = 0; ti < tries; ti++) {
-        const ang = hashSeed(src.seed * 17.1 + ti * 5.9) * Math.PI * 2;
-        const dist = Math.hypot(src.frame.lenU, src.frame.lenV) * 0.5 + 3.2 + hashSeed(src.seed * 19.7 + ti) * 4.2;
-        const tx = src.cx + Math.cos(ang) * dist;
-        const tz = src.cz + Math.sin(ang) * dist;
-        if (townCenters.some((b) => Math.hypot(tx - b.x, tz - b.z) < b.r)) continue;
-        const ll = loc.toLatLon(tx, tz);
-        if (inPanajiCore(ll.lat, ll.lon)) continue;
-        if (sampleBridgeDeckHeight && sampleBridgeDeckHeight(ll.lat, ll.lon) !== null) continue;
-        const ty = Math.max(0.15, getElevationM(ll.lat, ll.lon));
-        const rot = hashSeed(src.seed * 23.3 + ti) * Math.PI * 2;
-        const sc = 0.78 + hashSeed(src.seed * 29.1 + ti) * 0.48;
-
-        if (src.t === 'resort' || hashSeed(src.seed * 31.7 + ti) > 0.36) {
-          palmTrunkItems.push({ x: tx, y: ty, z: tz, rotY: rot, sx: sc, sy: sc, sz: sc, color: 0x7d654d });
-          palmFrondItems.push({
-            x: tx,
-            y: ty,
-            z: tz,
-            rotY: rot,
-            sx: sc,
-            sy: sc,
-            sz: sc,
-            color: FOL_GREEN_PALETTE[Math.floor(hashSeed(src.seed * 37.9 + ti) * FOL_GREEN_PALETTE.length)],
-          });
-        } else {
-          rainTrunkItems.push({ x: tx, y: ty, z: tz, rotY: rot, sx: sc, sy: sc, sz: sc, color: 0x5c4636 });
-          rainCrownItems.push({
-            x: tx,
-            y: ty,
-            z: tz,
-            rotY: rot,
-            sx: sc,
-            sy: sc,
-            sz: sc,
-            color: RAIN_GREEN_PALETTE[Math.floor(hashSeed(src.seed * 41.3 + ti) * RAIN_GREEN_PALETTE.length)],
-          });
-        }
-      }
-    }
-  }
-
   /* ------------------------------------------------------------------------ */
-  /*  Materials, Procedural Maps & CC0 PBR (NO wood_*.jpg!)                   */
+  /*  Materials, Procedural Maps & Lazy CC0 PBR (NO wood_*.jpg!)              */
   /* ------------------------------------------------------------------------ */
 
   const loader = new THREE.TextureLoader();
@@ -3200,80 +2951,469 @@ export async function loadGoaTowns3D(
     }),
   );
 
-  // Attach shared CC0 normal & roughness maps asynchronously (NO wood_*.jpg!)
-  loadNorRough('plaster', [villaState, cottageState, aptState, commState, resortState, chapelState, templeState], 1.5, 1.5);
-  loadNorRough('terracotta', [terracottaState], 1, 1);
-  loadNorRough('laterite', [lateriteState], 1, 1);
-  loadNorRough('concrete', [concreteState], 1, 1);
-
-  /* ------------------------------------------------------------------------ */
-  /*  Merge & Mount Batched Meshes                                            */
-  /* ------------------------------------------------------------------------ */
-
-  const mountMerged = (name: string, list: THREE.BufferGeometry[], mat: THREE.Material) => {
-    const merged = mergeGeoList(list, true);
-    if (!merged) return;
-    trackGeo(merged);
-    const mesh = new THREE.Mesh(merged, mat);
-    mesh.name = name;
-    mesh.frustumCulled = false;
-    group.add(mesh);
+  // Defer shared CC0 normal & roughness map fetches until the first town builds
+  let pbrRequested = false;
+  const ensurePbrLoaded = () => {
+    if (pbrRequested || disposed) return;
+    pbrRequested = true;
+    loadNorRough('plaster', [villaState, cottageState, aptState, commState, resortState, chapelState, templeState], 1.5, 1.5);
+    loadNorRough('terracotta', [terracottaState], 1, 1);
+    loadNorRough('laterite', [lateriteState], 1, 1);
+    loadNorRough('concrete', [concreteState], 1, 1);
   };
 
-  mountMerged('towns-villa-walls', villaWallGeos, villaState.mat);
-  mountMerged('towns-cottage-walls', cottageWallGeos, cottageState.mat);
-  mountMerged('towns-apt-walls', aptWallGeos, aptState.mat);
-  mountMerged('towns-comm-walls', commWallGeos, commState.mat);
-  mountMerged('towns-resort-walls', resortWallGeos, resortState.mat);
-  mountMerged('towns-warehouse-walls', warehouseWallGeos, warehouseState.mat);
-  mountMerged('towns-chapel-walls', chapelWallGeos, chapelState.mat);
-  mountMerged('towns-temple-walls', templeWallGeos, templeState.mat);
-  mountMerged('towns-laterite-plinths', lateriteGeos, lateriteState.mat);
-  mountMerged('towns-terracotta-roofs', terracottaGeos, terracottaState.mat);
-  mountMerged('towns-flat-concrete', concreteFlatGeos, concreteState.mat);
-  mountMerged('towns-trim-accents', trimAccentGeos, trimState.mat);
-  mountMerged('towns-timber-accents', timberGeos, timberState.mat);
-  mountMerged('towns-shop-awnings', awningGeos, awningState.mat);
-  mountMerged('towns-metal-roofs', metalRoofGeos, metalRoofState.mat);
-  mountMerged('towns-resort-pools', poolGeos, poolMat);
-  mountMerged('towns-lamp-glow', lampGlowGeos, lampGlowMat);
+  // Lazily created shared instanced base geometries (reused across all built towns!)
+  let sharedSintexGeo: THREE.BufferGeometry | null = null;
+  let sharedSolarGeo: THREE.BufferGeometry | null = null;
+  let sharedAcGeo: THREE.BufferGeometry | null = null;
+  let sharedPalmTrunkGeo: THREE.BufferGeometry | null = null;
+  let sharedPalmFrondGeo: THREE.BufferGeometry | null = null;
+  let sharedRainTrunkGeo: THREE.BufferGeometry | null = null;
+  let sharedRainCrownGeo: THREE.BufferGeometry | null = null;
 
-  if (sintexItems.length > 0) {
-    const g = trackGeo(buildSintexTankGeo());
-    const m = createInstancedMesh(g, sintexMat, sintexItems);
-    m.name = 'towns-sintex-tanks';
-    group.add(m);
-  }
-  if (solarItems.length > 0) {
-    const g = trackGeo(buildSolarHeaterGeo());
-    const m = createInstancedMesh(g, solarMat, solarItems);
-    m.name = 'towns-solar-heaters';
-    group.add(m);
-  }
-  if (acItems.length > 0) {
-    const g = trackGeo(buildAcUnitGeo());
-    const m = createInstancedMesh(g, acMat, acItems);
-    m.name = 'towns-ac-units';
-    group.add(m);
-  }
-  if (palmTrunkItems.length > 0) {
-    const pt = trackGeo(buildPalmTrunkGeo());
-    const pf = trackGeo(buildPalmFrondCrownGeo());
-    const tm = createInstancedMesh(pt, barkMat, palmTrunkItems);
-    const fm = createInstancedMesh(pf, foliageMat, palmFrondItems);
-    tm.name = 'towns-palm-trunks';
-    fm.name = 'towns-palm-fronds';
-    group.add(tm, fm);
-  }
-  if (rainTrunkItems.length > 0) {
-    const rt = trackGeo(buildRainTreeTrunkGeo());
-    const rc = trackGeo(buildRainTreeCrownGeo());
-    const tm = createInstancedMesh(rt, barkMat, rainTrunkItems);
-    const cm = createInstancedMesh(rc, foliageMat, rainCrownItems);
-    tm.name = 'towns-rain-trunks';
-    cm.name = 'towns-rain-crowns';
-    group.add(tm, cm);
-  }
+  const ensureSharedInstGeos = () => {
+    if (sharedSintexGeo) return;
+    sharedSintexGeo = trackGeo(buildSintexTankGeo());
+    sharedSolarGeo = trackGeo(buildSolarHeaterGeo());
+    sharedAcGeo = trackGeo(buildAcUnitGeo());
+    sharedPalmTrunkGeo = trackGeo(buildPalmTrunkGeo());
+    sharedPalmFrondGeo = trackGeo(buildPalmFrondCrownGeo());
+    sharedRainTrunkGeo = trackGeo(buildRainTreeTrunkGeo());
+    sharedRainCrownGeo = trackGeo(buildRainTreeCrownGeo());
+  };
+
+  /* ------------------------------------------------------------------------ */
+  /*  Per-Town Lazy Builder                                                   */
+  /* ------------------------------------------------------------------------ */
+
+  const buildTownRegion = (region: TownRegion): THREE.Group => {
+    ensurePbrLoaded();
+    ensureSharedInstGeos();
+
+    const town = region.rawTown;
+    const townGroup = new THREE.Group();
+    townGroup.name = `town-${town.id}`;
+
+    const villaWallGeos: THREE.BufferGeometry[] = [];
+    const cottageWallGeos: THREE.BufferGeometry[] = [];
+    const aptWallGeos: THREE.BufferGeometry[] = [];
+    const commWallGeos: THREE.BufferGeometry[] = [];
+    const resortWallGeos: THREE.BufferGeometry[] = [];
+    const warehouseWallGeos: THREE.BufferGeometry[] = [];
+    const chapelWallGeos: THREE.BufferGeometry[] = [];
+    const templeWallGeos: THREE.BufferGeometry[] = [];
+    const lateriteGeos: THREE.BufferGeometry[] = [];
+    const terracottaGeos: THREE.BufferGeometry[] = [];
+    const concreteFlatGeos: THREE.BufferGeometry[] = [];
+    const trimAccentGeos: THREE.BufferGeometry[] = [];
+    const timberGeos: THREE.BufferGeometry[] = [];
+    const awningGeos: THREE.BufferGeometry[] = [];
+    const metalRoofGeos: THREE.BufferGeometry[] = [];
+    const poolGeos: THREE.BufferGeometry[] = [];
+    const lampGlowGeos: THREE.BufferGeometry[] = [];
+
+    const sintexItems: InstanceTransform[] = [];
+    const solarItems: InstanceTransform[] = [];
+    const acItems: InstanceTransform[] = [];
+    const palmTrunkItems: InstanceTransform[] = [];
+    const palmFrondItems: InstanceTransform[] = [];
+    const rainTrunkItems: InstanceTransform[] = [];
+    const rainCrownItems: InstanceTransform[] = [];
+
+    const rawBuildings = town.buildings ?? [];
+    const townCenters: Array<{ x: number; z: number; r: number }> = [];
+    const acceptedForTrees: Array<{ cx: number; cz: number; frame: FootprintFrame; t: BuildingType; seed: number }> = [];
+
+    let bldgIndex = region.index * 10000;
+    for (const raw of rawBuildings) {
+      bldgIndex++;
+      if (!Array.isArray(raw.ring) || raw.ring.length < 3) continue;
+
+      const pts: PtXZ[] = [];
+      let minY = Infinity;
+      let maxY = -Infinity;
+      let sumLat = 0;
+      let sumLon = 0;
+
+      for (const [lon, lat] of raw.ring) {
+        if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+        const lp = loc.toLocal(lon, lat);
+        pts.push(lp);
+        sumLat += lat;
+        sumLon += lon;
+        const ey = Math.max(0.15, getElevationM(lat, lon));
+        if (ey < minY) minY = ey;
+        if (ey > maxY) maxY = ey;
+      }
+      if (pts.length > 3 && Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].z - pts[pts.length - 1].z) < 0.2) {
+        pts.pop();
+        sumLat -= raw.ring[raw.ring.length - 1][1];
+        sumLon -= raw.ring[raw.ring.length - 1][0];
+      }
+      if (pts.length < 3) continue;
+
+      const cLat = sumLat / pts.length;
+      const cLon = sumLon / pts.length;
+      if (inPanajiCore(cLat, cLon)) continue;
+      if (inHeroClearZone(cLat, cLon, raw.ring)) continue;
+
+      const signed = signedAreaXZ(pts);
+      const area = Math.abs(signed);
+      if (area < 14 || area > 9500) continue;
+      if (signed > 0) pts.reverse();
+
+      const cElev = Math.max(0.15, getElevationM(cLat, cLon));
+      if (cElev < minY) minY = cElev;
+      if (cElev > maxY) maxY = cElev;
+
+      if (overlapsBridge(cLat, cLon, pts)) continue;
+
+      const frame = computeFootprintFrame(pts);
+      const edges = computeEdgeInfos(pts);
+      const seed = bldgIndex * 1.618 + frame.cx * 0.013 + frame.cz * 0.017;
+      const rawH = typeof raw.h === 'number' && Number.isFinite(raw.h) ? raw.h : 7.0;
+      const t = normalizeType(raw.t, town.id, rawH, area);
+      const rKind = normalizeRoof(raw.r, t, hashSeed(seed * 3.1));
+      const cIdx = Math.max(0, Math.min(7, Math.floor(typeof raw.c === 'number' ? raw.c : hashSeed(seed * 5.3) * 8)));
+      const wallHex = PALETTES[t][cIdx];
+      const roofHex = TERRACOTTA_VARIANTS[Math.floor(hashSeed(seed * 4.7) * TERRACOTTA_VARIANTS.length)];
+
+      // Anchor EVERY base -5.5m below minY so ZERO houses ever float on steep hillsides!
+      const baseBottom = minY - FOUNDATION_DEPTH_M;
+      const groundY = minY + Math.min(maxY - minY, MAX_SLOPE_SPAN_CLAMP_M);
+
+      const hClamped =
+        t === 'cottage'
+          ? Math.max(3.8, Math.min(5.8, rawH))
+          : t === 'villa'
+            ? Math.max(5.0, Math.min(9.5, rawH))
+            : t === 'apartment'
+              ? Math.max(11.0, Math.min(26.5, rawH))
+              : t === 'commercial'
+                ? Math.max(6.8, Math.min(15.5, rawH))
+                : t === 'resort'
+                  ? Math.max(5.2, Math.min(15.0, rawH))
+                  : t === 'warehouse'
+                    ? Math.max(5.0, Math.min(9.8, rawH))
+                    : t === 'chapel'
+                      ? Math.max(6.2, Math.min(9.5, rawH))
+                      : Math.max(5.2, Math.min(8.6, rawH));
+
+      const eaveY = groundY + hClamped;
+      const span = Math.min(frame.lenU, frame.lenV);
+      const ridgeH = Math.max(1.4, Math.min(4.2, span * 0.34));
+      const areaRatio = area / Math.max(1, frame.lenU * frame.lenV);
+
+      townCenters.push({ x: frame.cx, z: frame.cz, r: Math.hypot(frame.lenU, frame.lenV) * 0.5 + 1.8 });
+
+      if (t === 'villa' || t === 'cottage' || t === 'resort') {
+        acceptedForTrees.push({ cx: frame.cx, cz: frame.cz, frame, t, seed });
+      }
+
+      if (t === 'villa') {
+        const plinthTop = groundY + 1.05;
+        lateriteGeos.push(buildWallRingGeo(expandPolygon(pts, 0.18), baseBottom, plinthTop, 3.2, 3.2, groundY, 0x9c503a, false));
+        villaWallGeos.push(buildWallRingGeo(pts, plinthTop - 0.05, eaveY, 7.6, 7.2, plinthTop, wallHex, false));
+        appendHipRoof(pts, eaveY, ridgeH, 0.9, roofHex, terracottaGeos, timberGeos);
+        appendBalcaoPorch(edges, baseBottom, groundY, true, roofHex, lateriteGeos, terracottaGeos, trimAccentGeos, timberGeos);
+      } else if (t === 'cottage') {
+        const dadoTop = groundY + 1.25;
+        lateriteGeos.push(buildWallRingGeo(expandPolygon(pts, 0.14), baseBottom, dadoTop, 2.8, 2.8, groundY, 0x984c36, false));
+        cottageWallGeos.push(buildWallRingGeo(pts, dadoTop - 0.05, eaveY, 6.2, 3.9, dadoTop, wallHex, false));
+        if (rKind === 'gable' && areaRatio >= 0.72) {
+          appendGableRoof(pts, frame, eaveY, Math.min(3.1, Math.max(1.3, span * 0.38)), 0.72, roofHex, wallHex, terracottaGeos, cottageWallGeos, timberGeos, false);
+        } else {
+          appendHipRoof(pts, eaveY, Math.min(3.0, ridgeH), 0.72, roofHex, terracottaGeos, timberGeos);
+        }
+        appendBalcaoPorch(edges, baseBottom, groundY, false, roofHex, lateriteGeos, terracottaGeos, trimAccentGeos, timberGeos);
+      } else if (t === 'apartment') {
+        aptWallGeos.push(buildWallRingGeo(pts, baseBottom, eaveY, 9.6, 12.8, groundY, wallHex, false));
+        appendFlatRoofWithParapet(pts, frame, eaveY, seed, hashSeed(seed * 3.9) > 0.32, 0xb2b6bc, 0xe4e0d8, concreteFlatGeos);
+
+        const tankCount = area > 260 ? 2 : 1;
+        for (let k = 0; k < tankCount; k++) {
+          const offU = frame.midU + (k === 0 ? -0.22 : 0.24) * frame.lenU;
+          const offV = frame.midV + (hashSeed(seed * (4.1 + k)) - 0.5) * frame.lenV * 0.36;
+          const tx = frame.cx + frame.ux * offU + frame.vx * offV;
+          const tz = frame.cz + frame.uz * offU + frame.vz * offV;
+          if (pointInRing(tx, tz, pts) && minEdgeDist(tx, tz, pts) > 1.25) {
+            sintexItems.push({
+              x: tx,
+              y: eaveY,
+              z: tz,
+              rotY: hashSeed(seed + k) * Math.PI * 2,
+              sx: 0.9 + hashSeed(seed * 2.1 + k) * 0.35,
+              sy: 0.9 + hashSeed(seed * 2.3 + k) * 0.25,
+              sz: 0.9 + hashSeed(seed * 2.1 + k) * 0.35,
+              color: 0x1d2024,
+            });
+          }
+        }
+        if (area >= 120 && hashSeed(seed * 5.7) > 0.26) {
+          const offU = frame.midU + (hashSeed(seed * 6.3) - 0.5) * frame.lenU * 0.28;
+          const offV = frame.midV - 0.2 * frame.lenV;
+          const sx = frame.cx + frame.ux * offU + frame.vx * offV;
+          const sz = frame.cz + frame.uz * offU + frame.vz * offV;
+          if (pointInRing(sx, sz, pts) && minEdgeDist(sx, sz, pts) > 1.55) {
+            solarItems.push({
+              x: sx,
+              y: eaveY,
+              z: sz,
+              rotY: 0,
+              sx: 1.0,
+              sy: 1.0,
+              sz: 1.0,
+              color: 0xffffff,
+            });
+          }
+        }
+
+        if (edges.length > 0 && hashSeed(seed * 7.7) > 0.35) {
+          const e = edges[Math.floor(hashSeed(seed * 8.1) * edges.length)];
+          if (e.len > 4.5) {
+            const acCount = hClamped > 15 ? 2 : 1;
+            for (let a = 0; a < acCount; a++) {
+              const fy = groundY + 4.8 + a * 6.2;
+              if (fy + 1.0 > eaveY) continue;
+              const uOff = (a - 0.5 * (acCount - 1)) * 2.4;
+              acItems.push({
+                x: (e.a.x + e.b.x) * 0.5 + e.tx * uOff + e.nx * 0.2,
+                y: fy,
+                z: (e.a.z + e.b.z) * 0.5 + e.tz * uOff + e.nz * 0.2,
+                rotY: Math.atan2(e.nx, e.nz),
+                sx: 1,
+                sy: 1,
+                sz: 1,
+                color: 0xffffff,
+              });
+            }
+          }
+        }
+      } else if (t === 'commercial') {
+        commWallGeos.push(buildCommercialWallsGeo(pts, baseBottom, groundY, eaveY, wallHex));
+        appendFlatRoofWithParapet(pts, frame, eaveY, seed, false, 0xb0b4b9, 0xe8e2d4, concreteFlatGeos);
+        appendShopAwning(edges, groundY, seed, awningGeos);
+
+        if (edges.length > 0 && hashSeed(seed * 9.3) > 0.45) {
+          const e = edges[0];
+          if (e.len > 4.0) {
+            acItems.push({
+              x: (e.a.x + e.b.x) * 0.5 + e.nx * 0.2,
+              y: groundY + 4.6,
+              z: (e.a.z + e.b.z) * 0.5 + e.nz * 0.2,
+              rotY: Math.atan2(e.nx, e.nz),
+              sx: 0.95,
+              sy: 0.95,
+              sz: 0.95,
+              color: 0xffffff,
+            });
+          }
+        }
+      } else if (t === 'resort') {
+        resortWallGeos.push(buildWallRingGeo(pts, baseBottom, eaveY, 8.8, 9.6, groundY, wallHex, false));
+        if (rKind === 'flat' || area >= 220) {
+          appendFlatRoofWithParapet(pts, frame, eaveY, seed, false, 0xcabca6, 0xf5f1e7, concreteFlatGeos);
+          if (frame.lenU >= 7.5 && frame.lenV >= 6.0) {
+            const pLen = Math.min(7.5, frame.lenU * 0.52);
+            const pWid = Math.min(5.2, frame.lenV * 0.44);
+            const px = frame.cx + frame.ux * (frame.midU - frame.lenU * 0.14) + frame.vx * frame.midV;
+            const pz = frame.cz + frame.uz * (frame.midU - frame.lenU * 0.14) + frame.vz * frame.midV;
+            if (pointInRing(px, pz, pts) && minEdgeDist(px, pz, pts) > 2.2) {
+              for (const su of [-0.46, 0.46]) {
+                for (const sv of [-0.46, 0.46]) {
+                  timberGeos.push(
+                    buildOrientedBox(
+                      px + frame.ux * su * pLen + frame.vx * sv * pWid,
+                      eaveY + 1.4,
+                      pz + frame.uz * su * pLen + frame.vz * sv * pWid,
+                      frame.ux,
+                      frame.uz,
+                      0.2,
+                      2.8,
+                      0.2,
+                      2.0,
+                      0x6b472c,
+                    ),
+                  );
+                }
+              }
+              for (let s = -2; s <= 2; s++) {
+                timberGeos.push(
+                  buildOrientedBox(
+                    px + frame.ux * (s * pLen * 0.2),
+                    eaveY + 2.82,
+                    pz + frame.uz * (s * pLen * 0.2),
+                    frame.ux,
+                    frame.uz,
+                    0.22,
+                    0.16,
+                    pWid + 0.35,
+                    2.0,
+                    0x7d5536,
+                  ),
+                );
+              }
+            }
+          }
+          if (area >= 180) {
+            const poolU = frame.midU + frame.lenU * 0.18;
+            const poolX = frame.cx + frame.ux * poolU + frame.vx * frame.midV;
+            const poolZ = frame.cz + frame.uz * poolU + frame.vz * frame.midV;
+            const pl = Math.min(6.4, frame.lenU * 0.32);
+            const pw = Math.min(3.8, frame.lenV * 0.34);
+            if (pointInRing(poolX, poolZ, pts) && minEdgeDist(poolX, poolZ, pts) > 2.2) {
+              timberGeos.push(buildOrientedBox(poolX, eaveY + 0.08, poolZ, frame.ux, frame.uz, pl + 1.1, 0.14, pw + 1.1, 2.2, 0xa87d54));
+              poolGeos.push(buildOrientedBox(poolX, eaveY + 0.16, poolZ, frame.ux, frame.uz, pl, 0.06, pw, 4.0, 0x24aec2));
+            }
+          }
+        } else {
+          appendHipRoof(pts, eaveY, Math.min(3.6, ridgeH), 0.85, roofHex, terracottaGeos, timberGeos);
+        }
+      } else if (t === 'warehouse') {
+        const metalHex = METAL_ROOF_VARIANTS[Math.floor(hashSeed(seed * 6.9) * METAL_ROOF_VARIANTS.length)];
+        warehouseWallGeos.push(buildWallRingGeo(pts, baseBottom, eaveY, 12.0, hClamped, groundY, wallHex, false));
+        if (rKind === 'shed' || areaRatio < 0.72) {
+          appendShedRoof(frame, eaveY, Math.min(2.6, Math.max(1.1, frame.lenV * 0.14)), 0.55, metalHex, metalRoofGeos, warehouseWallGeos, wallHex);
+        } else {
+          appendGableRoof(pts, frame, eaveY, Math.min(2.9, Math.max(1.2, span * 0.22)), 0.55, metalHex, wallHex, metalRoofGeos, warehouseWallGeos, timberGeos, true);
+        }
+      } else if (t === 'chapel') {
+        const trimHex = CHAPEL_TRIM_PALETTE[Math.floor(hashSeed(seed * 11.1) * CHAPEL_TRIM_PALETTE.length)];
+        const plinthTop = groundY + 0.75;
+        lateriteGeos.push(buildWallRingGeo(expandPolygon(pts, 0.2), baseBottom, plinthTop, 3.0, 3.0, groundY, 0x9b4f39, false));
+        chapelWallGeos.push(buildWallRingGeo(pts, plinthTop - 0.05, eaveY, 7.2, hClamped, plinthTop, wallHex, false));
+        const chapRidgeH = Math.min(3.8, Math.max(2.0, span * 0.36));
+        appendGableRoof(pts, frame, eaveY, chapRidgeH, 0.7, roofHex, 0xf8f6f1, terracottaGeos, chapelWallGeos, timberGeos, false);
+        appendChapelBaroqueFront(frame, groundY, eaveY, chapRidgeH, trimHex, chapelWallGeos, trimAccentGeos, lampGlowGeos);
+      } else {
+        const plinthTop = groundY + 0.9;
+        lateriteGeos.push(buildWallRingGeo(expandPolygon(pts, 0.24), baseBottom, plinthTop, 3.2, 3.2, groundY, 0x984c36, false));
+        templeWallGeos.push(buildWallRingGeo(pts, plinthTop - 0.05, eaveY, 7.4, hClamped, plinthTop, wallHex, false));
+        appendHipRoof(pts, eaveY, Math.min(3.2, Math.max(1.6, span * 0.3)), 0.72, roofHex, terracottaGeos, timberGeos);
+        appendTempleShikharaAndDeepstambh(
+          frame,
+          baseBottom,
+          groundY,
+          eaveY,
+          area,
+          town.id === 'ponda',
+          wallHex,
+          templeWallGeos,
+          terracottaGeos,
+          lateriteGeos,
+          trimAccentGeos,
+          lampGlowGeos,
+        );
+      }
+    }
+
+    for (const src of acceptedForTrees) {
+      if (hashSeed(src.seed * 13.3) > (src.t === 'resort' ? 0.68 : 0.42)) continue;
+      const tries = src.t === 'resort' ? 2 : 1;
+      for (let ti = 0; ti < tries; ti++) {
+        const ang = hashSeed(src.seed * 17.1 + ti * 5.9) * Math.PI * 2;
+        const dist = Math.hypot(src.frame.lenU, src.frame.lenV) * 0.5 + 3.2 + hashSeed(src.seed * 19.7 + ti) * 4.2;
+        const tx = src.cx + Math.cos(ang) * dist;
+        const tz = src.cz + Math.sin(ang) * dist;
+        if (townCenters.some((b) => Math.hypot(tx - b.x, tz - b.z) < b.r)) continue;
+        const ll = loc.toLatLon(tx, tz);
+        if (inPanajiCore(ll.lat, ll.lon)) continue;
+        if (sampleBridgeDeckHeight && sampleBridgeDeckHeight(ll.lat, ll.lon) !== null) continue;
+        const ty = Math.max(0.15, getElevationM(ll.lat, ll.lon));
+        const rot = hashSeed(src.seed * 23.3 + ti) * Math.PI * 2;
+        const sc = 0.78 + hashSeed(src.seed * 29.1 + ti) * 0.48;
+
+        if (src.t === 'resort' || hashSeed(src.seed * 31.7 + ti) > 0.36) {
+          palmTrunkItems.push({ x: tx, y: ty, z: tz, rotY: rot, sx: sc, sy: sc, sz: sc, color: 0x7d654d });
+          palmFrondItems.push({
+            x: tx,
+            y: ty,
+            z: tz,
+            rotY: rot,
+            sx: sc,
+            sy: sc,
+            sz: sc,
+            color: FOL_GREEN_PALETTE[Math.floor(hashSeed(src.seed * 37.9 + ti) * FOL_GREEN_PALETTE.length)],
+          });
+        } else {
+          rainTrunkItems.push({ x: tx, y: ty, z: tz, rotY: rot, sx: sc, sy: sc, sz: sc, color: 0x5c4636 });
+          rainCrownItems.push({
+            x: tx,
+            y: ty,
+            z: tz,
+            rotY: rot,
+            sx: sc,
+            sy: sc,
+            sz: sc,
+            color: RAIN_GREEN_PALETTE[Math.floor(hashSeed(src.seed * 41.3 + ti) * RAIN_GREEN_PALETTE.length)],
+          });
+        }
+      }
+    }
+
+    const mountMerged = (name: string, list: THREE.BufferGeometry[], mat: THREE.Material) => {
+      const merged = mergeGeoList(list, true);
+      if (!merged) return;
+      trackGeo(merged);
+      region.geos.push(merged);
+      const mesh = new THREE.Mesh(merged, mat);
+      mesh.name = name;
+      mesh.frustumCulled = false;
+      townGroup.add(mesh);
+    };
+
+    mountMerged(`town-${town.id}-villa-walls`, villaWallGeos, villaState.mat);
+    mountMerged(`town-${town.id}-cottage-walls`, cottageWallGeos, cottageState.mat);
+    mountMerged(`town-${town.id}-apt-walls`, aptWallGeos, aptState.mat);
+    mountMerged(`town-${town.id}-comm-walls`, commWallGeos, commState.mat);
+    mountMerged(`town-${town.id}-resort-walls`, resortWallGeos, resortState.mat);
+    mountMerged(`town-${town.id}-warehouse-walls`, warehouseWallGeos, warehouseState.mat);
+    mountMerged(`town-${town.id}-chapel-walls`, chapelWallGeos, chapelState.mat);
+    mountMerged(`town-${town.id}-temple-walls`, templeWallGeos, templeState.mat);
+    mountMerged(`town-${town.id}-laterite-plinths`, lateriteGeos, lateriteState.mat);
+    mountMerged(`town-${town.id}-terracotta-roofs`, terracottaGeos, terracottaState.mat);
+    mountMerged(`town-${town.id}-flat-concrete`, concreteFlatGeos, concreteState.mat);
+    mountMerged(`town-${town.id}-trim-accents`, trimAccentGeos, trimState.mat);
+    mountMerged(`town-${town.id}-timber-accents`, timberGeos, timberState.mat);
+    mountMerged(`town-${town.id}-shop-awnings`, awningGeos, awningState.mat);
+    mountMerged(`town-${town.id}-metal-roofs`, metalRoofGeos, metalRoofState.mat);
+    mountMerged(`town-${town.id}-resort-pools`, poolGeos, poolMat);
+    mountMerged(`town-${town.id}-lamp-glow`, lampGlowGeos, lampGlowMat);
+
+    if (sintexItems.length > 0 && sharedSintexGeo) {
+      const m = createInstancedMesh(sharedSintexGeo, sintexMat, sintexItems);
+      m.name = `town-${town.id}-sintex-tanks`;
+      townGroup.add(m);
+    }
+    if (solarItems.length > 0 && sharedSolarGeo) {
+      const m = createInstancedMesh(sharedSolarGeo, solarMat, solarItems);
+      m.name = `town-${town.id}-solar-heaters`;
+      townGroup.add(m);
+    }
+    if (acItems.length > 0 && sharedAcGeo) {
+      const m = createInstancedMesh(sharedAcGeo, acMat, acItems);
+      m.name = `town-${town.id}-ac-units`;
+      townGroup.add(m);
+    }
+    if (palmTrunkItems.length > 0 && sharedPalmTrunkGeo && sharedPalmFrondGeo) {
+      const tm = createInstancedMesh(sharedPalmTrunkGeo, barkMat, palmTrunkItems);
+      const fm = createInstancedMesh(sharedPalmFrondGeo, foliageMat, palmFrondItems);
+      tm.name = `town-${town.id}-palm-trunks`;
+      fm.name = `town-${town.id}-palm-fronds`;
+      townGroup.add(tm, fm);
+    }
+    if (rainTrunkItems.length > 0 && sharedRainTrunkGeo && sharedRainCrownGeo) {
+      const tm = createInstancedMesh(sharedRainTrunkGeo, barkMat, rainTrunkItems);
+      const cm = createInstancedMesh(sharedRainCrownGeo, foliageMat, rainCrownItems);
+      tm.name = `town-${town.id}-rain-trunks`;
+      cm.name = `town-${town.id}-rain-crowns`;
+      townGroup.add(tm, cm);
+    }
+
+    region.builtGroup = townGroup;
+    group.add(townGroup);
+    return townGroup;
+  };
 
   /* ------------------------------------------------------------------------ */
   /*  Update (Realistic vs OVNL Vector Styling + Time-of-Day Glow)            */
@@ -3338,27 +3478,96 @@ export async function loadGoaTowns3D(
 
   return {
     group,
-    update(elapsed: number, tod: TimeOfDay, vectorMode = false) {
+    update(
+      elapsed: number,
+      tod: TimeOfDay,
+      isVectorMode = false,
+      playerWorldX?: number,
+      playerWorldZ?: number,
+      camZoom?: number,
+    ) {
       if (disposed) return;
-      if (tod !== lastTod || vectorMode !== lastVectorMode) {
-        applyVisualState(tod, vectorMode);
+
+      // Hide town phototextures cleanly in Vector mode so they never Z-fight with buildings-3d-vector
+      if (isVectorMode) {
+        group.visible = false;
+        if (tod !== lastTod || isVectorMode !== lastVectorMode) {
+          applyVisualState(tod, true);
+        }
+        return;
       }
-      // Subtle gentle oil-lamp shimmer on Goan deepstambh & chapel roses at sunset/night
-      if (tod === 'night' || tod === 'sunset') {
-        const base =
-          tod === 'night' ? (vectorMode ? 1.15 : 1.9) : vectorMode ? 0.85 : 1.35;
+
+      group.visible = true;
+
+      if (tod !== lastTod || isVectorMode !== lastVectorMode) {
+        applyVisualState(tod, false);
+      }
+
+      const camX =
+        typeof playerWorldX === 'number' && Number.isFinite(playerWorldX) ? playerWorldX : 0;
+      const camZ =
+        typeof playerWorldZ === 'number' && Number.isFinite(playerWorldZ) ? playerWorldZ : 0;
+      const hasZoom = typeof camZoom === 'number' && Number.isFinite(camZoom);
+
+      let nearestToBuild: TownRegion | null = null;
+      let nearestDist = Infinity;
+      let anyActive = false;
+
+      for (const r of regions) {
+        const dist = Math.hypot(camX - r.centerX, camZ - r.centerZ);
+        const canLoad =
+          dist <= r.radiusM + TOWN_LOAD_PAD_M && (!hasZoom || camZoom >= TOWN_LOAD_MIN_ZOOM);
+        const shouldHide =
+          dist > r.radiusM + TOWN_HIDE_PAD_M || (hasZoom && camZoom < TOWN_HIDE_MIN_ZOOM);
+
+        if (r.builtGroup) {
+          if (r.active && shouldHide) {
+            r.active = false;
+          } else if (!r.active && canLoad) {
+            r.active = true;
+          }
+          r.builtGroup.visible = r.active;
+          if (r.active) anyActive = true;
+        } else if (canLoad && dist < nearestDist) {
+          nearestDist = dist;
+          nearestToBuild = r;
+        }
+      }
+
+      // Build at most 1 town per frame (nearest eligible town first!) to prevent boot/zoom stalls
+      if (nearestToBuild) {
+        const built = buildTownRegion(nearestToBuild);
+        nearestToBuild.active = true;
+        built.visible = true;
+        anyActive = true;
+      }
+
+      // Skip lamp shimmer updates when no town is visible
+      if (anyActive && (tod === 'night' || tod === 'sunset')) {
+        const base = tod === 'night' ? 1.9 : 1.35;
         lampGlowMat.emissiveIntensity = base + Math.sin(elapsed * 2.6) * 0.08;
       }
     },
     dispose() {
       if (disposed) return;
       disposed = true;
-      for (const g of ownedGeos) g.dispose();
+      const seenGeo = new Set<THREE.BufferGeometry>();
+      for (const g of ownedGeos) {
+        if (!seenGeo.has(g)) {
+          seenGeo.add(g);
+          g.dispose();
+        }
+      }
       for (const m of ownedMats) m.dispose();
       for (const t of ownedTexs) t.dispose();
       ownedGeos.length = 0;
       ownedMats.length = 0;
       ownedTexs.length = 0;
+      for (const r of regions) {
+        r.geos.length = 0;
+        r.builtGroup = null;
+        r.active = false;
+      }
       group.clear();
     },
   };

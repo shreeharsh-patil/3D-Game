@@ -18,6 +18,9 @@ import { loadGoaMonuments3D, type GoaMonumentsController } from './goaMonuments3
 import { loadGoaWaterAtmosphere3D, type WaterAtmosphereController } from './goaWaterAtmosphere3D';
 import { loadGoaDistricts3D, type GoaDistrictsController } from './goaDistricts3D';
 import { loadGoaTowns3D, type GoaTownsController } from './goaTowns3D';
+import { loadGoaTransitHubs3D, type GoaTransitHubsController } from './goaTransitHubs3D';
+import { loadGoaHeroPlaces3D, type GoaHeroPlacesController } from './goaHeroPlaces3D';
+import { createGoaLiveTileDetail3D, type GoaLiveTileDetailController } from './goaLiveTileDetail3D';
 import { createGoanFacadePattern, getGoanFacadeImageId } from './goaBuildingTextures';
 import { loadGoaTransitSim, type GoaTransitSim } from './goaTransitSim';
 import { buildTransitModel, type TransitModelHandle } from './goaTransitModels3D';
@@ -56,6 +59,10 @@ const GOA_BOUNDS: [[number, number], [number, number]] = [
   [73.68, 14.89],
   [74.33, 15.77],
 ];
+
+const WORLD_3D_MIN_ZOOM = 10.6;
+const BRIDGE_3D_MIN_ZOOM = 10.0;
+const WATER_3D_MIN_ZOOM = 10.2;
 
 const DELAY_COLOR_OK = '#7fd8a8';
 const DELAY_COLOR_LATE = '#ffc65c';
@@ -127,9 +134,6 @@ interface SkyPreset {
   lightColor: string;
   lightIntensity: number;
   lightPos: [number, number, number];
-  hillshadeDir: number;
-  hillshadeHighlight: string;
-  hillshadeShadow: string;
   nightFactor: number;
 }
 
@@ -153,11 +157,8 @@ const SKY_PRESETS: Record<TimeOfDay, SkyPreset> = {
     satSaturation: 0.16,
     satContrast: 0.14,
     lightColor: '#ffd2a1',
-    lightIntensity: 0.48,
+    lightIntensity: 0.56,
     lightPos: [1.35, 255, 62],
-    hillshadeDir: 255,
-    hillshadeHighlight: '#ffd9ad',
-    hillshadeShadow: '#1a2d40',
     nightFactor: 0.55,
   },
   noon: {
@@ -179,11 +180,8 @@ const SKY_PRESETS: Record<TimeOfDay, SkyPreset> = {
     satSaturation: 0.12,
     satContrast: 0.12,
     lightColor: '#fff9ed',
-    lightIntensity: 0.36,
+    lightIntensity: 0.44,
     lightPos: [1.15, 195, 28],
-    hillshadeDir: 195,
-    hillshadeHighlight: '#fff6e0',
-    hillshadeShadow: '#233847',
     nightFactor: 0.0,
   },
   dawn: {
@@ -205,37 +203,31 @@ const SKY_PRESETS: Record<TimeOfDay, SkyPreset> = {
     satSaturation: 0.02,
     satContrast: 0.1,
     lightColor: '#ffdfcc',
-    lightIntensity: 0.42,
+    lightIntensity: 0.5,
     lightPos: [1.35, 95, 58],
-    hillshadeDir: 95,
-    hillshadeHighlight: '#ffe6d6',
-    hillshadeShadow: '#1e3044',
     nightFactor: 0.4,
   },
   night: {
-    skyColor: '#050f1d',
-    horizonColor: '#132a46',
-    fogColor: '#0e1f33',
-    atmosphereBlend: 0.84,
-    sunColor: 0x9ec5f8,
-    sunIntensity: 0.82,
+    skyColor: '#0e1526',
+    horizonColor: '#2c2235',
+    fogColor: '#1e1c2c',
+    atmosphereBlend: 0.78,
+    sunColor: 0xaac4f2,
+    sunIntensity: 0.95,
     sunPos: [-40, 58, 46],
-    hemiSky: 0x28476d,
-    hemiGround: 0x0c141d,
-    hemiIntensity: 0.68,
+    hemiSky: 0x354d75,
+    hemiGround: 0x161420,
+    hemiIntensity: 0.78,
     hdriKind: 'sunset',
-    envIntensity: 0.34,
-    exposure: 1.05,
-    satBrightnessMin: 0.0,
-    satBrightnessMax: 0.4,
-    satSaturation: -0.24,
-    satContrast: 0.22,
-    lightColor: '#9ec5f8',
-    lightIntensity: 0.28,
+    envIntensity: 0.44,
+    exposure: 1.08,
+    satBrightnessMin: 0.03,
+    satBrightnessMax: 0.56,
+    satSaturation: -0.18,
+    satContrast: 0.24,
+    lightColor: '#b5caf2',
+    lightIntensity: 0.42,
     lightPos: [1.25, 230, 48],
-    hillshadeDir: 230,
-    hillshadeHighlight: '#4e6c8a',
-    hillshadeShadow: '#060c14',
     nightFactor: 1.0,
   },
 };
@@ -257,24 +249,84 @@ const SATELLITE_BUILDING_COLORS = [
 const VECTOR_BUILDING_COLORS_LIGHT = [
   'match',
   BUILDING_VARIANT_HASH_EXPR,
-  0, '#d8be98', // warm ochre-ivory
-  1, '#d6aba0', // muted terracotta-coral roof tint
-  2, '#bcc7d1', // pale coastal indigo-slate
-  3, '#d9cbb6', // warm bazaar sandstone
-  4, '#c4ccd1', // architectural concrete-glass
-  '#c8d1c2',    // soft sage-sand
+  0, '#e3dbcc', // warm parchment ivory
+  1, '#dfd5c3', // muted coastal sandstone
+  2, '#d6cfc2', // pale limestone
+  3, '#e7dfd0', // cream plaster
+  4, '#d9d4cb', // architectural concrete
+  '#e0d8c8',    // soft sand
 ];
 
 const VECTOR_BUILDING_COLORS_DARK = [
   'match',
   BUILDING_VARIANT_HASH_EXPR,
-  0, '#5d4e3d', // warm ochre-umber
-  1, '#68463c', // muted terracotta-clay roof tint
-  2, '#3d4c5e', // coastal indigo-slate
-  3, '#534942', // warm bazaar taupe
-  4, '#3f4954', // architectural steel-slate
-  '#3e4f49',    // coastal sage-slate
+  0, '#323044', // twilight slate-plum
+  1, '#393246', // muted warm dusk brick
+  2, '#282c3f', // coastal indigo-slate
+  3, '#342e3e', // dusk sandstone
+  4, '#2d3242', // steel-slate tower
+  '#2f3041',    // soft twilight block
 ];
+
+const NIGHT_VECTOR_FACADE_ID = 'ovnl-night-facade-v1';
+
+function createOvnlNightFacadeImage(variant: number): {
+  width: number;
+  height: number;
+  data: Uint8ClampedArray;
+} {
+  const size = 128;
+  const data = new Uint8ClampedArray(size * size * 4);
+  const bases: Array<[number, number, number]> = [
+    [42, 40, 56],
+    [48, 42, 58],
+    [36, 40, 56],
+  ];
+  const [br, bg, bb] = bases[variant % bases.length];
+  let seed = 1337 + variant * 919;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  for (let y = 0; y < size; y++) {
+    const shade = 0.85 + 0.25 * (1 - y / size);
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      data[i] = Math.round(br * shade);
+      data[i + 1] = Math.round(bg * shade);
+      data[i + 2] = Math.round(bb * shade);
+      data[i + 3] = 255;
+    }
+  }
+
+  // Paint warm amber & cool soft interior window grids like OVNL dark mode
+  const cellW = 16;
+  const cellH = 16;
+  for (let row = 0; row < size / cellH; row++) {
+    const floorChance = row === 7 ? 0.55 : 0.3;
+    for (let col = 0; col < size / cellW; col++) {
+      if (rand() > floorChance) continue;
+      const warm = rand() < 0.78;
+      const bright = 0.72 + rand() * 0.28;
+      const wr = Math.round((warm ? 255 : 210) * bright);
+      const wg = Math.round((warm ? 204 : 226) * bright);
+      const wb = Math.round((warm ? 118 : 255) * bright);
+      const x0 = col * cellW + 4;
+      const y0 = row * cellH + 5;
+      for (let yy = y0; yy < y0 + 7; yy++) {
+        for (let xx = x0; xx < x0 + 8; xx++) {
+          const i = (yy * size + xx) * 4;
+          data[i] = wr;
+          data[i + 1] = wg;
+          data[i + 2] = wb;
+          data[i + 3] = 255;
+        }
+      }
+    }
+  }
+  return { width: size, height: size, data };
+}
 
 const MODE_BADGE_PRIORITY: Record<TransitMode, number> = {
   train: 6,
@@ -410,7 +462,66 @@ function buildGoaLiveStyle(): StyleSpecification {
       {
         id: 'background',
         type: 'background',
-        paint: { 'background-color': '#091f30' },
+        paint: { 'background-color': '#1b1b26' },
+      },
+      // Vector base sits UNDER satellite-base so unloaded Esri tiles never show black voids
+      {
+        id: 'vector-landuse-park',
+        type: 'fill',
+        source: 'openmaptiles',
+        'source-layer': 'landcover',
+        layout: { visibility: 'visible' },
+        filter: ['in', 'class', 'wood', 'grass', 'farmland'],
+        paint: { 'fill-color': '#1d232b', 'fill-opacity': 0.92 },
+      },
+      {
+        id: 'vector-sand',
+        type: 'fill',
+        source: 'openmaptiles',
+        'source-layer': 'landcover',
+        layout: { visibility: 'visible' },
+        filter: ['==', 'class', 'sand'],
+        paint: { 'fill-color': '#27242c' },
+      },
+      {
+        id: 'vector-water',
+        type: 'fill',
+        source: 'openmaptiles',
+        'source-layer': 'water',
+        layout: { visibility: 'visible' },
+        paint: { 'fill-color': '#1f283d' },
+      },
+      {
+        id: 'vector-roads-minor',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        layout: { visibility: 'visible', 'line-cap': 'round', 'line-join': 'round' },
+        filter: ['in', 'class', 'minor', 'service', 'tertiary'],
+        paint: {
+          'line-color': '#262838',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 10.5, 0.6, 14, 2.4, 18, 8.5],
+        },
+      },
+      {
+        id: 'vector-roads-major',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        layout: { visibility: 'visible', 'line-cap': 'round', 'line-join': 'round' },
+        filter: ['in', 'class', 'motorway', 'trunk', 'primary', 'secondary'],
+        paint: {
+          'line-color': [
+            'match',
+            ['get', 'class'],
+            ['motorway', 'trunk'],
+            '#424660',
+            'primary',
+            '#363950',
+            '#2e3144',
+          ],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 9.5, 1.4, 14, 4.4, 18, 13],
+        },
       },
       {
         id: 'satellite-base',
@@ -418,71 +529,140 @@ function buildGoaLiveStyle(): StyleSpecification {
         source: 'satellite',
         layout: { visibility: 'visible' },
         paint: {
+          'raster-fade-duration': 90,
           'raster-brightness-min': 0.02,
           'raster-brightness-max': 0.96,
           'raster-saturation': 0.16,
           'raster-contrast': 0.14,
         },
       },
-      // OVNL clean architectural vector base layers
+      // Google 3D-style modeled road stack on top of satellite imagery (terrain-draped)
       {
-        id: 'vector-land-bg',
-        type: 'background',
-        layout: { visibility: 'none' },
-        paint: { 'background-color': '#1c1e22' },
-      },
-      {
-        id: 'vector-landuse-park',
-        type: 'fill',
+        id: 'real-road-footpath',
+        type: 'line',
         source: 'openmaptiles',
-        'source-layer': 'landcover',
-        layout: { visibility: 'none' },
-        filter: ['in', 'class', 'wood', 'grass', 'farmland'],
-        paint: { 'fill-color': '#212824', 'fill-opacity': 0.9 },
-      },
-      {
-        id: 'vector-sand',
-        type: 'fill',
-        source: 'openmaptiles',
-        'source-layer': 'landcover',
-        layout: { visibility: 'none' },
-        filter: ['==', 'class', 'sand'],
-        paint: { 'fill-color': '#2d2922' },
-      },
-      {
-        id: 'vector-water',
-        type: 'fill',
-        source: 'openmaptiles',
-        'source-layer': 'water',
-        layout: { visibility: 'none' },
-        paint: { 'fill-color': '#2f4a56' },
-      },
-      {
-        id: 'hillshade-relief',
-        type: 'hillshade',
-        source: 'dem',
-        layout: { visibility: 'visible' },
+        'source-layer': 'transportation',
+        minzoom: 14.5,
+        layout: { visibility: 'visible', 'line-cap': 'round', 'line-join': 'round' },
+        filter: ['in', 'class', 'track', 'path', 'pedestrian', 'service'],
         paint: {
-          'hillshade-exaggeration': 0.28,
-          'hillshade-shadow-color': '#1a2d40',
-          'hillshade-highlight-color': '#ffd9ad',
-          'hillshade-illumination-direction': 255,
+          'line-color': '#c7beae',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 14.5, 1.2, 16.5, 3.0, 19, 6.5],
+          'line-opacity': 0.58,
         },
       },
       {
-        id: 'vector-roads-minor',
+        id: 'real-road-sidewalk',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        minzoom: 13.0,
+        layout: { visibility: 'visible', 'line-cap': 'round', 'line-join': 'round' },
+        filter: ['in', 'class', 'minor', 'tertiary', 'secondary', 'primary'],
+        paint: {
+          'line-color': '#d2c9b8',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 13, 2.2, 15, 7.2, 17, 16.5, 19, 32],
+          'line-opacity': 0.72,
+        },
+      },
+      {
+        id: 'real-road-shoulder',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        minzoom: 11.4,
+        layout: { visibility: 'visible', 'line-cap': 'round', 'line-join': 'round' },
+        filter: ['in', 'class', 'motorway', 'trunk', 'primary', 'secondary'],
+        paint: {
+          'line-color': '#20232a',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 11.4, 2.6, 14, 7.8, 16.5, 16.5, 19, 34],
+          'line-opacity': 0.65,
+        },
+      },
+      {
+        id: 'real-road-asphalt',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        minzoom: 11.4,
+        layout: { visibility: 'visible', 'line-cap': 'round', 'line-join': 'round' },
+        filter: ['in', 'class', 'minor', 'tertiary', 'secondary', 'primary', 'trunk', 'motorway'],
+        paint: {
+          'line-color': [
+            'match',
+            ['get', 'class'],
+            ['motorway', 'trunk'],
+            '#343840',
+            ['primary', 'secondary'],
+            '#3a3e47',
+            '#42464f',
+          ],
+          'line-width': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            11.4, ['match', ['get', 'class'], ['motorway', 'trunk'], 1.8, 'primary', 1.3, 0.7],
+            14, ['match', ['get', 'class'], ['motorway', 'trunk'], 5.8, 'primary', 4.6, 'secondary', 3.8, 2.2],
+            16.5, ['match', ['get', 'class'], ['motorway', 'trunk'], 13.5, 'primary', 11.0, 'secondary', 9.0, 5.4],
+            19, ['match', ['get', 'class'], ['motorway', 'trunk'], 28.0, 'primary', 22.0, 'secondary', 18.0, 11.5],
+          ],
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 11.4, 0.55, 13.5, 0.86, 19, 0.9],
+        },
+      },
+      {
+        id: 'real-road-median',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        minzoom: 13.8,
+        layout: { visibility: 'visible', 'line-cap': 'butt', 'line-join': 'round' },
+        filter: ['in', 'class', 'motorway', 'trunk'],
+        paint: {
+          'line-color': '#d8b44c',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 13.8, 0.5, 16, 1.3, 19, 2.6],
+          'line-opacity': 0.82,
+        },
+      },
+      {
+        id: 'real-road-lane-dashes',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        minzoom: 14.2,
+        layout: { visibility: 'visible', 'line-cap': 'butt', 'line-join': 'round' },
+        filter: ['in', 'class', 'primary', 'secondary', 'tertiary'],
+        paint: {
+          'line-color': '#f3f1ea',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 14.2, 0.45, 16.5, 0.95, 19, 1.8],
+          'line-dasharray': [2.4, 2.8],
+          'line-opacity': 0.72,
+        },
+      },
+      // OVNL-style illuminated night road ribbons & warm streetlight pinpoints
+      {
+        id: 'night-road-glow',
         type: 'line',
         source: 'openmaptiles',
         'source-layer': 'transportation',
         layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' },
-        filter: ['in', 'class', 'minor', 'service', 'tertiary'],
+        filter: ['in', 'class', 'motorway', 'trunk', 'primary', 'secondary', 'tertiary'],
         paint: {
-          'line-color': '#292c32',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 10.5, 0.5, 14, 2.2, 18, 8],
+          'line-color': [
+            'match',
+            ['get', 'class'],
+            ['motorway', 'trunk'],
+            '#ffd7a6',
+            'primary',
+            '#d9c6ff',
+            '#c8d4ff',
+          ],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 9.5, 2.2, 14, 6.5, 18, 14],
+          'line-blur': 3.5,
+          'line-opacity': 0.14,
         },
       },
       {
-        id: 'vector-roads-major',
+        id: 'night-road-core',
         type: 'line',
         source: 'openmaptiles',
         'source-layer': 'transportation',
@@ -493,22 +673,36 @@ function buildGoaLiveStyle(): StyleSpecification {
             'match',
             ['get', 'class'],
             ['motorway', 'trunk'],
-            '#4f555e',
-            'primary',
-            '#3f454e',
-            '#343942',
+            '#ffe2b4',
+            '#cfd8f5',
           ],
-          'line-width': ['interpolate', ['linear'], ['zoom'], 9.5, 1.2, 14, 4.2, 18, 13],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 9.5, 0.7, 14, 1.4, 18, 2.8],
+          'line-opacity': 0.24,
         },
       },
-      // Dual fill-extrusion layers allow instant switching between Goan photo facades and matte OVNL blocks
+      {
+        id: 'night-street-lamps',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        minzoom: 12.6,
+        layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' },
+        filter: ['in', 'class', 'minor', 'service', 'tertiary', 'secondary', 'primary'],
+        paint: {
+          'line-color': '#ffdf9f',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12.6, 1.5, 15, 2.2, 18, 3.2],
+          'line-dasharray': [0.1, 10],
+          'line-opacity': 0.36,
+        },
+      },
+      // Continuous Google-3D-style OSM buildings (no zoom-17.4 fade-out gap!)
       {
         id: 'buildings-3d-realistic',
         type: 'fill-extrusion',
         source: 'openmaptiles',
         'source-layer': 'building',
-        minzoom: 13.5,
-        maxzoom: 17.4,
+        minzoom: 12.8,
+        maxzoom: 19.5,
         layout: { visibility: 'visible' },
         filter: ['!', ['has', 'hide_3d']],
         paint: {
@@ -520,10 +714,9 @@ function buildGoaLiveStyle(): StyleSpecification {
             'interpolate',
             ['linear'],
             ['zoom'],
-            13.5, 0.28,
-            14.3, 0.72,
-            16.7, 0.56,
-            17.4, 0.0,
+            12.8, 0.35,
+            14.0, 0.88,
+            19.5, 0.95,
           ],
         },
       },
@@ -628,14 +821,20 @@ export class GoaLiveEngine {
   private envMapRT: THREE.WebGLRenderTarget | null = null;
   private hdriEnvRTs: Partial<Record<'day' | 'sunset', THREE.WebGLRenderTarget>> = {};
   private hdriLoading = new Set<'day' | 'sunset'>();
+  private hdriAllowed = false;
+  private hdriDeferTimer: number | null = null;
   private threeCamera = new THREE.Camera();
+  private pendingTargetRegion: { lat: number; lon: number; zoom: number; expiresAtMs: number } | null = null;
 
-  // Existing photoreal Goa 3D world assets (towns3D + districts3D also render in Vector mode)
+  // Existing photoreal Goa 3D world assets (photoreal facades gated strictly to Realistic mode)
   private landmarks3D: GoaLandmarksController | null = null;
   private monuments3D: GoaMonumentsController | null = null;
   private waterAtmosphere3D: WaterAtmosphereController | null = null;
   private districts3D: GoaDistrictsController | null = null;
   private towns3D: GoaTownsController | null = null;
+  private transitHubs3D: GoaTransitHubsController | null = null;
+  private heroPlaces3D: GoaHeroPlacesController | null = null;
+  private liveTileDetail3D: GoaLiveTileDetailController | null = null;
   private loadedFacadeTods = new Set<TimeOfDay>();
   private treeVisibilityGroups: THREE.Object3D[] = [];
   private treeObjectsScanned = false;
@@ -868,6 +1067,15 @@ export class GoaLiveEngine {
         minZoom: 8.6,
         maxZoom: 19.2,
         maxPitch: 82,
+        maxBounds: [
+          [73.45, 14.70],
+          [74.55, 15.95],
+        ],
+        renderWorldCopies: false,
+        maxTileCacheSize: 640,
+        refreshExpiredTiles: false,
+        cancelPendingTileRequestsWhileZooming: true,
+        fadeDuration: 120,
         centerClampedToGround: false,
         attributionControl: false,
         canvasContextAttributes: { antialias: true },
@@ -888,11 +1096,27 @@ export class GoaLiveEngine {
       });
 
       map.on('dragstart', (ev) => {
+        this.pendingTargetRegion = null;
         // Releasing follow lock when the user manually drags in Move mode
         if (ev.originalEvent && this.prefs.dragMode === 'move' && this.isFollowing) {
           this.isFollowing = false;
         }
       });
+
+      map.on('moveend', () => {
+        if (this.disposed) return;
+        this.pendingTargetRegion = null;
+        const c = map.getCenter();
+        this.pretriggerWorldRegion(c.lat, c.lng, map.getZoom(), false);
+        this.forceBadgeEmit = true;
+      });
+
+      // Defer 1K HDRI loads until initial map tiles + transit settle
+      map.once('idle', () => {
+        if (this.disposed || this.hdriAllowed) return;
+        this.scheduleHdriLoad(800);
+      });
+      this.scheduleHdriLoad(5500);
 
       map.on('click', (ev) => {
         if (this.disposed) return;
@@ -963,6 +1187,12 @@ export class GoaLiveEngine {
               mountIntoLandmarks(this.districts3D?.group);
               mountIntoLandmarks(this.towns3D?.group);
               mountIntoLandmarks(this.monuments3D?.group);
+              mountIntoLandmarks(this.transitHubs3D?.group);
+              mountIntoLandmarks(this.heroPlaces3D?.group);
+              if (!this.liveTileDetail3D) {
+                this.liveTileDetail3D = createGoaLiveTileDetail3D(elevFn);
+              }
+              mountIntoLandmarks(this.liveTileDetail3D.group);
               this.applyWorldVisibility();
               this.applyEnvironmentForTod();
               this.map?.triggerRepaint();
@@ -976,6 +1206,12 @@ export class GoaLiveEngine {
                   this.districts3D = dCtrl;
                   this.treeObjectsScanned = false;
                   mountIntoLandmarks(dCtrl.group);
+                  const c = this.map?.getCenter();
+                  const z = this.map?.getZoom() ?? LANDING_VIEW.zoom;
+                  const local = this.loc.toLocal(c?.lng ?? LANDING_VIEW.lon, c?.lat ?? LANDING_VIEW.lat);
+                  if (this.prefs.is3D) {
+                    dCtrl.update(this.elapsedSec, this.effectiveTod, local.x, local.z, z, !this.prefs.realistic);
+                  }
                   this.applyWorldVisibility();
                   this.map?.triggerRepaint();
                 })
@@ -990,7 +1226,12 @@ export class GoaLiveEngine {
                   this.towns3D = tCtrl;
                   this.treeObjectsScanned = false;
                   mountIntoLandmarks(tCtrl.group);
-                  tCtrl.update(this.elapsedSec, this.effectiveTod, !this.prefs.realistic);
+                  if (this.prefs.realistic && this.prefs.is3D) {
+                    const c = this.map?.getCenter();
+                    const z = this.map?.getZoom() ?? LANDING_VIEW.zoom;
+                    const local = this.loc.toLocal(c?.lng ?? LANDING_VIEW.lon, c?.lat ?? LANDING_VIEW.lat);
+                    tCtrl.update(this.elapsedSec, this.effectiveTod, false, local.x, local.z, z);
+                  }
                   this.applyWorldVisibility();
                   this.map?.triggerRepaint();
                 })
@@ -998,12 +1239,65 @@ export class GoaLiveEngine {
             })
             .catch((err) => console.warn('3D landmarks load error:', err));
 
+          loadGoaTransitHubs3D(elevFn)
+            .then((hCtrl) => {
+              if (this.disposed) {
+                hCtrl.dispose();
+                return;
+              }
+              this.transitHubs3D = hCtrl;
+              mountIntoLandmarks(hCtrl.group);
+              const c = this.map?.getCenter();
+              const z = this.map?.getZoom() ?? LANDING_VIEW.zoom;
+              if (this.prefs.is3D) {
+                hCtrl.update(
+                  this.elapsedSec,
+                  this.effectiveTod,
+                  c?.lat ?? LANDING_VIEW.lat,
+                  c?.lng ?? LANDING_VIEW.lon,
+                  z,
+                  this.prefs.realistic,
+                );
+              }
+              this.applyWorldVisibility();
+              this.map?.triggerRepaint();
+            })
+            .catch((err) => console.warn('3D transit hubs load error:', err));
+
+          loadGoaHeroPlaces3D(elevFn)
+            .then((pCtrl) => {
+              if (this.disposed) {
+                pCtrl.dispose();
+                return;
+              }
+              this.heroPlaces3D = pCtrl;
+              mountIntoLandmarks(pCtrl.group);
+              const c = this.map?.getCenter();
+              const z = this.map?.getZoom() ?? LANDING_VIEW.zoom;
+              if (this.prefs.is3D && this.prefs.landmarks) {
+                pCtrl.update(
+                  this.elapsedSec,
+                  this.effectiveTod,
+                  c?.lat ?? LANDING_VIEW.lat,
+                  c?.lng ?? LANDING_VIEW.lon,
+                  z,
+                  this.prefs.realistic,
+                );
+              }
+              this.applyWorldVisibility();
+              this.map?.triggerRepaint();
+            })
+            .catch((err) => console.warn('3D hero places load error:', err));
+
           loadGoaMonuments3D(world.places, elevFn)
             .then((mCtrl) => {
               if (this.disposed) {
                 mCtrl.dispose();
                 return;
               }
+              // Live transit simulation already renders animated Mandovi casino/cruise ships
+              // (BIG-DADDY, DELTIN-R, DELTIN-J, MAJESTIC, SUNSET-1); hide static duplicates.
+              mCtrl.setRiverVesselsVisible(false);
               this.monuments3D = mCtrl;
               this.treeObjectsScanned = false;
               mountIntoLandmarks(mCtrl.group);
@@ -1101,7 +1395,7 @@ export class GoaLiveEngine {
       map.getLayer('road-labels') ? 'road-labels' : undefined,
     );
 
-    // Goa River Navigation ferry crossings (dashed crisp white)
+    // Goa River Navigation ferry crossings (refined nautical dashed line)
     map.addLayer(
       {
         id: 'corridor-ferry',
@@ -1110,10 +1404,10 @@ export class GoaLiveEngine {
         filter: ['==', ['get', 'mode'], 'ferry'],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': '#ffffff',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.4, 14, 2.6, 17, 3.8],
-          'line-dasharray': [2.2, 2.4],
-          'line-opacity': 0.72,
+          'line-color': '#cbe6ef',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.0, 14, 1.6, 17, 2.2],
+          'line-dasharray': [1.8, 3.0],
+          'line-opacity': 0.44,
         },
       },
       map.getLayer('road-labels') ? 'road-labels' : undefined,
@@ -1163,9 +1457,9 @@ export class GoaLiveEngine {
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: {
         'line-color': ['coalesce', ['get', 'color'], '#ffc917'],
-        'line-width': ['interpolate', ['linear'], ['zoom'], 9, 8, 14, 14, 17, 20],
-        'line-opacity': 0.36,
-        'line-blur': 5,
+        'line-width': ['interpolate', ['linear'], ['zoom'], 9, 5, 14, 9, 17, 13],
+        'line-opacity': 0.24,
+        'line-blur': 4,
       },
     });
     map.addLayer({
@@ -1175,8 +1469,8 @@ export class GoaLiveEngine {
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: {
         'line-color': ['coalesce', ['get', 'color'], '#ffc917'],
-        'line-width': ['interpolate', ['linear'], ['zoom'], 9, 3.0, 14, 5.2, 17, 7.2],
-        'line-opacity': 0.98,
+        'line-width': ['interpolate', ['linear'], ['zoom'], 9, 2.2, 14, 3.4, 17, 4.6],
+        'line-opacity': 0.88,
       },
     });
   }
@@ -1232,8 +1526,25 @@ export class GoaLiveEngine {
     this.applyEnvironmentForTod();
   }
 
+  private scheduleHdriLoad(delayMs: number): void {
+    if (this.disposed || this.hdriAllowed) return;
+    if (this.hdriDeferTimer !== null) {
+      window.clearTimeout(this.hdriDeferTimer);
+    }
+    this.hdriDeferTimer = window.setTimeout(() => {
+      this.hdriDeferTimer = null;
+      if (this.disposed) return;
+      if (this.map?.isZooming()) {
+        this.scheduleHdriLoad(900);
+        return;
+      }
+      this.hdriAllowed = true;
+      this.applyEnvironmentForTod();
+    }, delayMs);
+  }
+
   private loadSkyHdri(kind: 'day' | 'sunset'): void {
-    if (this.hdriEnvRTs[kind] || this.hdriLoading.has(kind) || !this.threeRenderer) return;
+    if (!this.hdriAllowed || this.hdriEnvRTs[kind] || this.hdriLoading.has(kind) || !this.threeRenderer) return;
     this.hdriLoading.add(kind);
     const url = kind === 'day' ? '/textures/goa_sky_1k.hdr' : '/textures/goa_sunset_1k.hdr';
     const loader = new RGBELoader();
@@ -1284,8 +1595,24 @@ export class GoaLiveEngine {
         this.landmarks3D.scene.environmentIntensity = p.envIntensity;
       }
     }
-    if (!this.hdriEnvRTs[p.hdriKind] && this.threeRenderer) {
+    if (this.hdriAllowed && !this.hdriEnvRTs[p.hdriKind] && this.threeRenderer) {
       this.loadSkyHdri(p.hdriKind);
+    }
+  }
+
+  private renderWithProjectionFix(scene: THREE.Scene): void {
+    if (!this.threeRenderer) return;
+    const gl = this.threeRenderer.getContext();
+    this.threeRenderer.resetState();
+    // MapLibre's Mercator frame (+X East, +Y South, +Z Up) maps right-handed Three.js
+    // scenes (rotX(+PI/2): +X East, +Y Up, +Z North) with flipped screen-space triangle
+    // winding (CW front faces) while keeping det(projMatrix) > 0 in left-handed NDC.
+    // Swapping cullFace to FRONT restores proper outward culling for all FrontSide/BackSide meshes.
+    gl.cullFace(gl.FRONT);
+    try {
+      this.threeRenderer.render(scene, this.threeCamera);
+    } finally {
+      gl.cullFace(gl.BACK);
     }
   }
 
@@ -1302,7 +1629,9 @@ export class GoaLiveEngine {
         this.lastMainMatrix.copy(this.projMatrix);
         this.hasMainMatrix = true;
 
-        if ((!this.prefs.realistic && !this.prefs.is3D) || !this.threeRenderer || !this.landmarks3D) return;
+        if (!this.prefs.is3D || !this.threeRenderer || !this.landmarks3D) return;
+        const zoom = this.map?.getZoom() ?? LANDING_VIEW.zoom;
+        if (zoom < BRIDGE_3D_MIN_ZOOM) return;
         const lm = this.landmarks3D;
         const merc = MercatorCoordinate.fromLngLat([lm.lng, lm.lat], lm.altM);
         const meterScale = merc.meterInMercatorCoordinateUnits();
@@ -1315,8 +1644,7 @@ export class GoaLiveEngine {
         this.threeCamera.projectionMatrix.copy(this.projMatrix).multiply(this.modelMatrix);
         this.threeCamera.projectionMatrixInverse.copy(this.threeCamera.projectionMatrix).invert();
 
-        this.threeRenderer.resetState();
-        this.threeRenderer.render(lm.scene, this.threeCamera);
+        this.renderWithProjectionFix(lm.scene);
       },
     };
 
@@ -1344,8 +1672,7 @@ export class GoaLiveEngine {
         this.threeCamera.projectionMatrix.copy(this.projMatrix).multiply(this.modelMatrix);
         this.threeCamera.projectionMatrixInverse.copy(this.threeCamera.projectionMatrix).invert();
 
-        this.threeRenderer.resetState();
-        this.threeRenderer.render(this.transitScene, this.threeCamera);
+        this.renderWithProjectionFix(this.transitScene);
       },
     };
 
@@ -1354,51 +1681,33 @@ export class GoaLiveEngine {
   }
 
   private ensureFacadePatternsForTod(map: MapLibreMap, tod: TimeOfDay): void {
-    if (!this.loadedFacadeTods.has(tod)) {
-      for (const v of [0, 1, 2, 3, 4, 5] as const) {
-        const id = getGoanFacadeImageId(tod, v);
-        if (!map.hasImage(id)) {
-          const img = createGoanFacadePattern(tod, v);
-          map.addImage(id, img, { pixelRatio: 1 });
-        }
-      }
-      this.loadedFacadeTods.add(tod);
-    }
+    // Keep clean architectural Google-3D-style shaded colors on buildings-3d-realistic
+    // (fill-extrusion-pattern stretches side-wall window stripes across flat roofs).
     if (map.getLayer('buildings-3d-realistic')) {
       try {
-        const expr = [
-          'case',
-          ['>=', BUILDING_HEIGHT_EXPR, 20],
-          [
-            'match',
-            ['%', ['abs', ['round', BUILDING_HEIGHT_EXPR]], 3],
-            0,
-            getGoanFacadeImageId(tod, 4), // Modern Glass & Concrete Commercial
-            1,
-            getGoanFacadeImageId(tod, 4),
-            getGoanFacadeImageId(tod, 1), // Warm Ivory / Terracotta Coral Apartment
-          ],
-          [
-            'match',
-            BUILDING_VARIANT_HASH_EXPR,
-            0,
-            getGoanFacadeImageId(tod, 0), // Fontainhas Ochre / Mustard heritage villa
-            1,
-            getGoanFacadeImageId(tod, 1), // Warm Ivory / Terracotta Coral coastal apartment
-            2,
-            getGoanFacadeImageId(tod, 2), // Indigo Blue / Seafoam Cream Portuguese villa
-            3,
-            getGoanFacadeImageId(tod, 3), // Goan Bazaar Shophouse
-            4,
-            getGoanFacadeImageId(tod, 4), // Modern Glass & Concrete Commercial
-            getGoanFacadeImageId(tod, 5), // Coastal Sage-Mint / Sand Villa
-          ],
-        ];
-        map.setPaintProperty('buildings-3d-realistic', 'fill-extrusion-pattern', expr as never);
+        map.setPaintProperty('buildings-3d-realistic', 'fill-extrusion-pattern', null as never);
       } catch {
-        // Fallback to flat color ramp
+        // Ignore unset pattern errors
       }
+      const nightPalette = [
+        'match',
+        BUILDING_VARIANT_HASH_EXPR,
+        0, '#3a3430',
+        1, '#443531',
+        2, '#28303e',
+        3, '#3b342e',
+        4, '#303742',
+        '#2f3834',
+      ];
+      map.setPaintProperty(
+        'buildings-3d-realistic',
+        'fill-extrusion-color',
+        (tod === 'night' ? nightPalette : SATELLITE_BUILDING_COLORS) as never,
+      );
     }
+    void this.loadedFacadeTods;
+    void createGoanFacadePattern;
+    void getGoanFacadeImageId;
   }
 
   private scanTreeGroupsIfNeeded(): void {
@@ -1425,39 +1734,129 @@ export class GoaLiveEngine {
   private applyWorldVisibility(): void {
     const showReal = this.prefs.realistic;
     const show3D = this.prefs.is3D;
+    const zoom = this.map?.getZoom() ?? LANDING_VIEW.zoom;
+    const showWorld = show3D && zoom >= WORLD_3D_MIN_ZOOM;
+    const showBridges = show3D && zoom >= BRIDGE_3D_MIN_ZOOM;
+    const showWater = showReal && show3D && zoom >= WATER_3D_MIN_ZOOM;
+
     if (this.landmarks3D) {
-      this.landmarks3D.scene.visible = showReal || show3D;
+      this.landmarks3D.scene.visible = show3D && zoom >= BRIDGE_3D_MIN_ZOOM;
       const mountedGroups = new Set<THREE.Object3D | undefined>([
         this.waterAtmosphere3D?.group,
         this.districts3D?.group,
         this.monuments3D?.group,
         this.towns3D?.group,
+        this.transitHubs3D?.group,
+        this.heroPlaces3D?.group,
+        this.liveTileDetail3D?.group,
       ]);
       for (const child of this.landmarks3D.scene.children) {
         if ((child as THREE.Light).isLight) continue;
         if (!mountedGroups.has(child)) {
-          // Photoreal bridges, waterfalls & boats from goaLandmarks3D rootGroup
-          child.visible = showReal;
+          // Keep bridges/viaducts cleanly visible in both Realistic and Vector 3D modes
+          child.visible = showBridges;
         }
       }
     }
     if (this.waterAtmosphere3D) {
-      this.waterAtmosphere3D.group.visible = showReal;
+      this.waterAtmosphere3D.group.visible = showWater;
     }
     if (this.districts3D) {
-      // Keep Panaji / Fontainhas heritage houses visible in both Realistic and Vector 3D modes
-      this.districts3D.group.visible = showReal || show3D;
+      // Hide photoreal facades in Vector mode so OVNL buildings-3d-vector never Z-fights
+      this.districts3D.group.visible = showReal && showWorld;
     }
     if (this.towns3D) {
-      // Keep all 10 Goa towns visible in both Realistic and Vector 3D modes
-      this.towns3D.group.visible = showReal || show3D;
+      // Hide photoreal town facades in Vector mode so OVNL buildings-3d-vector never Z-fights
+      this.towns3D.group.visible = showReal && showWorld;
     }
     if (this.monuments3D) {
-      this.monuments3D.group.visible = showReal && this.prefs.landmarks;
+      this.monuments3D.group.visible = showReal && showWorld && this.prefs.landmarks;
+    }
+    if (this.transitHubs3D) {
+      this.transitHubs3D.group.visible = showBridges;
+    }
+    if (this.heroPlaces3D) {
+      this.heroPlaces3D.group.visible = showWorld && this.prefs.landmarks;
+    }
+    if (this.liveTileDetail3D) {
+      this.liveTileDetail3D.group.visible = showReal && show3D && zoom >= 14.2;
     }
     this.scanTreeGroupsIfNeeded();
     for (const obj of this.treeVisibilityGroups) {
       obj.visible = this.prefs.trees;
+    }
+  }
+
+  private pretriggerWorldRegion(
+    lat: number,
+    lon: number,
+    targetZoom: number,
+    rememberTarget = true,
+  ): void {
+    if (rememberTarget && this.prefs.is3D && targetZoom >= BRIDGE_3D_MIN_ZOOM) {
+      this.pendingTargetRegion = {
+        lat,
+        lon,
+        zoom: targetZoom,
+        expiresAtMs: performance.now() + 1600,
+      };
+    }
+    if (!this.prefs.is3D || targetZoom < BRIDGE_3D_MIN_ZOOM) return;
+    const local = this.loc.toLocal(lon, lat);
+    const isVector = !this.prefs.realistic;
+    this.transitHubs3D?.update(
+      this.elapsedSec,
+      this.effectiveTod,
+      lat,
+      lon,
+      targetZoom,
+      this.prefs.realistic,
+    );
+    if (this.prefs.landmarks && targetZoom >= WORLD_3D_MIN_ZOOM) {
+      this.heroPlaces3D?.update(
+        this.elapsedSec,
+        this.effectiveTod,
+        lat,
+        lon,
+        targetZoom,
+        this.prefs.realistic,
+      );
+    }
+    if (this.prefs.realistic && targetZoom >= WATER_3D_MIN_ZOOM) {
+      this.waterAtmosphere3D?.update(
+        this.elapsedSec,
+        this.effectiveTod,
+        local.x,
+        local.z,
+        targetZoom,
+      );
+      if (targetZoom >= WORLD_3D_MIN_ZOOM) {
+        this.districts3D?.update(
+          this.elapsedSec,
+          this.effectiveTod,
+          local.x,
+          local.z,
+          targetZoom,
+          isVector,
+        );
+        this.towns3D?.update(
+          this.elapsedSec,
+          this.effectiveTod,
+          isVector,
+          local.x,
+          local.z,
+          targetZoom,
+        );
+        if (this.prefs.landmarks) {
+          this.monuments3D?.update(
+            this.elapsedSec,
+            this.effectiveTod,
+            local.x,
+            local.z,
+            targetZoom,
+          );
+        }
+      }
     }
   }
 
@@ -1488,66 +1887,134 @@ export class GoaLiveEngine {
     };
 
     safeVis('satellite-base', realistic);
-    safeVis('hillshade-relief', realistic);
     safeVis('buildings-3d-realistic', realistic && this.prefs.is3D);
 
-    safeVis('vector-land-bg', !realistic);
-    safeVis('vector-landuse-park', !realistic);
-    safeVis('vector-sand', !realistic);
-    safeVis('vector-water', !realistic);
-    safeVis('vector-roads-minor', !realistic);
-    safeVis('vector-roads-major', !realistic);
+    // Google-3D-style modeled road stack on top of satellite imagery
+    safeVis('real-road-footpath', realistic);
+    safeVis('real-road-sidewalk', realistic);
+    safeVis('real-road-shoulder', realistic);
+    safeVis('real-road-asphalt', realistic);
+    safeVis('real-road-median', realistic);
+    safeVis('real-road-lane-dashes', realistic);
+    if (realistic) {
+      const asphaltColor = tod === 'night' ? '#1c1f29' : tod === 'sunset' ? '#30323c' : '#3a3e46';
+      const sidewalkColor = tod === 'night' ? '#2c303d' : tod === 'sunset' ? '#9e8d7d' : '#d2c9b8';
+      const footpathColor = tod === 'night' ? '#252834' : tod === 'sunset' ? '#8f8172' : '#c7beae';
+      const dashColor = tod === 'night' ? '#a6aebc' : '#f3f1ea';
+      if (map.getLayer('real-road-asphalt')) {
+        map.setPaintProperty('real-road-asphalt', 'line-color', [
+          'match',
+          ['get', 'class'],
+          ['motorway', 'trunk'],
+          tod === 'night' ? '#181a24' : '#30343c',
+          ['primary', 'secondary'],
+          asphaltColor,
+          tod === 'night' ? '#222532' : '#434750',
+        ] as never);
+      }
+      if (map.getLayer('real-road-sidewalk')) {
+        map.setPaintProperty('real-road-sidewalk', 'line-color', sidewalkColor);
+      }
+      if (map.getLayer('real-road-footpath')) {
+        map.setPaintProperty('real-road-footpath', 'line-color', footpathColor);
+      }
+      if (map.getLayer('real-road-lane-dashes')) {
+        map.setPaintProperty('real-road-lane-dashes', 'line-color', dashColor);
+      }
+    }
+
+    // Keep vector land/water/roads always visible underneath satellite so tiles never show voids
+    safeVis('vector-landuse-park', true);
+    safeVis('vector-sand', true);
+    safeVis('vector-water', true);
+    safeVis('vector-roads-minor', true);
+    safeVis('vector-roads-major', true);
     safeVis('buildings-3d-vector', !realistic && this.prefs.is3D);
+
+    const showNightLights = tod === 'night' || (tod === 'sunset' && !isLight);
+    safeVis('night-road-glow', showNightLights && (!isLight || realistic));
+    safeVis('night-road-core', showNightLights && (!isLight || realistic));
+    safeVis('night-street-lamps', tod === 'night' && (!isLight || realistic));
+    if (map.getLayer('night-road-glow')) {
+      map.setPaintProperty('night-road-glow', 'line-opacity', tod === 'night' ? (realistic ? 0.14 : 0.24) : 0.1);
+    }
+    if (map.getLayer('night-road-core')) {
+      map.setPaintProperty('night-road-core', 'line-opacity', tod === 'night' ? (realistic ? 0.22 : 0.36) : 0.14);
+    }
+    if (map.getLayer('night-street-lamps')) {
+      map.setPaintProperty('night-street-lamps', 'line-opacity', realistic ? 0.32 : 0.45);
+    }
 
     safeVis('road-labels', this.prefs.streetNames);
 
-    // Vector map architectural colors (OVNL exact dark/light tones)
+    // Vector map colors (always styled cleanly as instant underlayer + OVNL Vector modes)
+    const vecLightPalette = !realistic && isLight;
+    if (map.getLayer('vector-landuse-park')) {
+      map.setPaintProperty('vector-landuse-park', 'fill-color', vecLightPalette ? '#d6e2cb' : '#1d232b');
+      map.setPaintProperty('vector-landuse-park', 'fill-opacity', this.prefs.trees ? 0.92 : 0.28);
+    }
+    if (map.getLayer('vector-sand')) {
+      map.setPaintProperty('vector-sand', 'fill-color', vecLightPalette ? '#e9dfc8' : '#27242c');
+    }
+    if (map.getLayer('vector-water')) {
+      map.setPaintProperty('vector-water', 'fill-color', vecLightPalette ? '#5b9ec9' : '#1f283d');
+    }
+    if (map.getLayer('vector-roads-minor')) {
+      map.setPaintProperty('vector-roads-minor', 'line-color', vecLightPalette ? '#faf8f4' : '#262838');
+    }
+    if (map.getLayer('vector-roads-major')) {
+      map.setPaintProperty(
+        'vector-roads-major',
+        'line-color',
+        (vecLightPalette
+          ? ['match', ['get', 'class'], ['motorway', 'trunk'], '#e2d7c2', 'primary', '#efe9dc', '#ffffff']
+          : ['match', ['get', 'class'], ['motorway', 'trunk'], '#464964', 'primary', '#383b54', '#2e3146']) as never,
+      );
+    }
+    if (map.getLayer('background')) {
+      map.setPaintProperty(
+        'background',
+        'background-color',
+        realistic ? (tod === 'night' ? '#131724' : '#1c2b36') : isLight ? '#ede9e1' : '#1b1b26',
+      );
+    }
+
     if (!realistic) {
-      if (map.getLayer('vector-land-bg')) {
-        map.setPaintProperty('vector-land-bg', 'background-color', isLight ? '#ece8e1' : '#1c1e22');
-      }
-      if (map.getLayer('vector-landuse-park')) {
-        map.setPaintProperty('vector-landuse-park', 'fill-color', isLight ? '#d8e2ce' : '#212925');
-        map.setPaintProperty('vector-landuse-park', 'fill-opacity', this.prefs.trees ? 0.92 : 0.25);
-      }
-      if (map.getLayer('vector-sand')) {
-        map.setPaintProperty('vector-sand', 'fill-color', isLight ? '#e4d9be' : '#2e2a23');
-      }
-      if (map.getLayer('vector-water')) {
-        map.setPaintProperty('vector-water', 'fill-color', isLight ? '#6f92a0' : '#2f4a56');
-      }
-      if (map.getLayer('vector-roads-minor')) {
-        map.setPaintProperty('vector-roads-minor', 'line-color', isLight ? '#faf8f4' : '#292d34');
-      }
-      if (map.getLayer('vector-roads-major')) {
-        map.setPaintProperty(
-          'vector-roads-major',
-          'line-color',
-          (isLight
-            ? ['match', ['get', 'class'], ['motorway', 'trunk'], '#dfd3bc', 'primary', '#ebe4d6', '#ffffff']
-            : ['match', ['get', 'class'], ['motorway', 'trunk'], '#515864', 'primary', '#414752', '#333841']) as never,
-        );
-      }
       if (map.getLayer('buildings-3d-vector')) {
-        map.setPaintProperty(
-          'buildings-3d-vector',
-          'fill-extrusion-color',
-          (isLight ? VECTOR_BUILDING_COLORS_LIGHT : VECTOR_BUILDING_COLORS_DARK) as never,
-        );
-      }
-      if (map.getLayer('background')) {
-        map.setPaintProperty('background', 'background-color', isLight ? '#ece8e1' : '#1c1e22');
+        if (!isLight) {
+          for (const v of [0, 1, 2]) {
+            const imgId = `${NIGHT_VECTOR_FACADE_ID}-${v}`;
+            if (!map.hasImage(imgId)) {
+              map.addImage(imgId, createOvnlNightFacadeImage(v), { pixelRatio: 1 });
+            }
+          }
+          try {
+            map.setPaintProperty('buildings-3d-vector', 'fill-extrusion-pattern', [
+              'match',
+              ['%', ['abs', ['round', BUILDING_HEIGHT_EXPR]], 3],
+              0, `${NIGHT_VECTOR_FACADE_ID}-0`,
+              1, `${NIGHT_VECTOR_FACADE_ID}-1`,
+              `${NIGHT_VECTOR_FACADE_ID}-2`,
+            ] as never);
+          } catch {
+            map.setPaintProperty('buildings-3d-vector', 'fill-extrusion-color', VECTOR_BUILDING_COLORS_DARK as never);
+          }
+        } else {
+          try {
+            map.setPaintProperty('buildings-3d-vector', 'fill-extrusion-pattern', null as never);
+          } catch {
+            // Ignore unset pattern errors
+          }
+          map.setPaintProperty('buildings-3d-vector', 'fill-extrusion-color', VECTOR_BUILDING_COLORS_LIGHT as never);
+        }
       }
     } else {
-      if (map.getLayer('background')) {
-        map.setPaintProperty('background', 'background-color', '#091f30');
-      }
       if (map.getLayer('satellite-base')) {
         map.setPaintProperty('satellite-base', 'raster-brightness-min', p.satBrightnessMin);
         map.setPaintProperty(
           'satellite-base',
           'raster-brightness-max',
-          Math.max(0.28, p.satBrightnessMax * (this.prefs.rain ? 0.86 : 1.0)),
+          Math.max(0.42, p.satBrightnessMax * (this.prefs.rain ? 0.86 : 1.0)),
         );
         map.setPaintProperty(
           'satellite-base',
@@ -1555,11 +2022,6 @@ export class GoaLiveEngine {
           p.satSaturation + (this.prefs.rain ? -0.14 : 0),
         );
         map.setPaintProperty('satellite-base', 'raster-contrast', p.satContrast);
-      }
-      if (map.getLayer('hillshade-relief')) {
-        map.setPaintProperty('hillshade-relief', 'hillshade-illumination-direction', p.hillshadeDir);
-        map.setPaintProperty('hillshade-relief', 'hillshade-highlight-color', p.hillshadeHighlight);
-        map.setPaintProperty('hillshade-relief', 'hillshade-shadow-color', p.hillshadeShadow);
       }
       this.ensureFacadePatternsForTod(map, tod);
     }
@@ -1604,8 +2066,8 @@ export class GoaLiveEngine {
       map.setPaintProperty('corridor-bus', 'line-color', !realistic && isLight ? '#0f9482' : '#74e3cf');
     }
     if (map.getLayer('corridor-ferry')) {
-      map.setPaintProperty('corridor-ferry', 'line-color', !realistic && isLight ? '#eef7fa' : '#ffffff');
-      map.setPaintProperty('corridor-ferry', 'line-opacity', realistic ? 0.52 : 0.85);
+      map.setPaintProperty('corridor-ferry', 'line-color', !realistic && isLight ? '#5f9eb8' : '#cbe6ef');
+      map.setPaintProperty('corridor-ferry', 'line-opacity', realistic ? 0.38 : 0.62);
     }
 
     // Sky & atmospheric lighting
@@ -1688,7 +2150,19 @@ export class GoaLiveEngine {
 
     this.applyWorldVisibility();
     this.applyEnvironmentForTod();
-    this.towns3D?.update(this.elapsedSec, this.effectiveTod, !realistic);
+    if (this.prefs.is3D) {
+      const c = this.map?.getCenter();
+      const z = this.map?.getZoom() ?? LANDING_VIEW.zoom;
+      const lat = c?.lat ?? LANDING_VIEW.lat;
+      const lon = c?.lng ?? LANDING_VIEW.lon;
+      const local = this.loc.toLocal(lon, lat);
+      this.districts3D?.update(this.elapsedSec, this.effectiveTod, local.x, local.z, z, !realistic);
+      this.towns3D?.update(this.elapsedSec, this.effectiveTod, !realistic, local.x, local.z, z);
+      this.transitHubs3D?.update(this.elapsedSec, this.effectiveTod, lat, lon, z, realistic);
+      if (this.prefs.landmarks) {
+        this.heroPlaces3D?.update(this.elapsedSec, this.effectiveTod, lat, lon, z, realistic);
+      }
+    }
     this.roadColorsDirty = true;
     this.forceBadgeEmit = true;
     map.triggerRepaint();
@@ -2015,12 +2489,14 @@ export class GoaLiveEngine {
     const now = performance.now();
     if (now - this.lastFollowWriteMs >= 16) {
       this.lastFollowWriteMs = now;
+      const isDesktop = typeof window !== 'undefined' && window.innerWidth > 760;
       map.jumpTo({
         center: [this.smoothCamLon, this.smoothCamLat],
         elevation: this.prefs.realistic && this.prefs.is3D ? this.smoothCamAlt : 0,
         zoom: this.smoothCamZoom,
         pitch: this.smoothCamPitch,
         bearing: this.smoothCamBearing,
+        padding: isDesktop ? { left: 320, top: 0, right: 0, bottom: 0 } : { left: 0, top: 0, right: 0, bottom: 180 },
       } as Parameters<MapLibreMap['jumpTo']>[0]);
     }
   }
@@ -2108,6 +2584,7 @@ export class GoaLiveEngine {
 
     const maxVehicles = zoom < 10.5 ? 20 : zoom < 12.2 ? 30 : zoom < 14 ? 42 : 54;
     const placedBoxes: Array<{ x: number; y: number; hw: number; hh: number }> = [];
+    const seenCodes = new Map<string, Array<{ x: number; y: number }>>();
     const outVehicles: ProjectedVehicleBadge[] = [];
 
     const overlaps = (x: number, y: number, hw: number, hh: number): boolean => {
@@ -2122,10 +2599,20 @@ export class GoaLiveEngine {
       const c = candidates[i];
       const isSelected = c.v.id === this.selectedVehicleId;
       if (!isSelected && outVehicles.length >= maxVehicles) break;
-      const hw = Math.max(28, c.v.code.length * 4 + 12);
-      const hh = 12;
-      if (!isSelected && overlaps(c.x, c.y, hw, hh)) continue;
+      const hw = Math.max(30, c.v.code.length * 4.2 + 14);
+      const hh = 14;
+      if (!isSelected) {
+        if (overlaps(c.x, c.y, hw, hh)) continue;
+        // Avoid displaying duplicate twin shuttle badges right beside each other (e.g. two PJM-BTM / OG-DVR)
+        const prevSame = seenCodes.get(c.v.code);
+        if (prevSame && prevSame.some((pt) => Math.hypot(pt.x - c.x, pt.y - c.y) < 160)) {
+          continue;
+        }
+      }
       placedBoxes.push({ x: c.x, y: c.y, hw, hh });
+      const list = seenCodes.get(c.v.code);
+      if (list) list.push({ x: c.x, y: c.y });
+      else seenCodes.set(c.v.code, [{ x: c.x, y: c.y }]);
       outVehicles.push({
         id: c.v.id,
         code: c.v.code,
@@ -2256,29 +2743,92 @@ export class GoaLiveEngine {
       this.updateFollowCamera(dt);
     }
 
-    // Animate photoreal Goa 3D world layers + keep towns3D & districts3D updated in both Realistic & Vector 3D modes
-    if (this.prefs.realistic || this.prefs.is3D) {
+    // Animate zoom-gated Goa 3D world layers and pre-warm destination region during flyTo
+    if (this.prefs.is3D) {
+      const activeZoom = this.map?.getZoom() ?? LANDING_VIEW.zoom;
       const center = this.map?.getCenter();
-      const playerLocal = center
-        ? this.loc.toLocal(center.lng, center.lat)
-        : { x: 0, z: 0 };
-      if (this.prefs.realistic) {
-        this.landmarks3D?.update(this.elapsedSec, this.effectiveTod);
-        this.monuments3D?.update(this.elapsedSec, this.effectiveTod);
-        this.waterAtmosphere3D?.update(
+      this.applyWorldVisibility();
+
+      if (this.pendingTargetRegion && nowMs > this.pendingTargetRegion.expiresAtMs) {
+        this.pendingTargetRegion = null;
+      }
+      const focusLat = this.pendingTargetRegion?.lat ?? center?.lat ?? LANDING_VIEW.lat;
+      const focusLon = this.pendingTargetRegion?.lon ?? center?.lng ?? LANDING_VIEW.lon;
+      const focusZoom = Math.max(activeZoom, this.pendingTargetRegion?.zoom ?? activeZoom);
+      const focusLocal = this.loc.toLocal(focusLon, focusLat);
+
+      if (this.landmarks3D?.scene.visible && activeZoom >= BRIDGE_3D_MIN_ZOOM) {
+        this.landmarks3D.update(this.elapsedSec, this.effectiveTod);
+      }
+      if (focusZoom >= BRIDGE_3D_MIN_ZOOM) {
+        this.transitHubs3D?.update(
           this.elapsedSec,
           this.effectiveTod,
-          playerLocal.x,
-          playerLocal.z,
+          focusLat,
+          focusLon,
+          focusZoom,
+          this.prefs.realistic,
         );
       }
-      this.districts3D?.update(
-        this.elapsedSec,
-        this.effectiveTod,
-        playerLocal.x,
-        playerLocal.z,
-      );
-      this.towns3D?.update(this.elapsedSec, this.effectiveTod, !this.prefs.realistic);
+      if (this.prefs.landmarks && focusZoom >= WORLD_3D_MIN_ZOOM) {
+        this.heroPlaces3D?.update(
+          this.elapsedSec,
+          this.effectiveTod,
+          focusLat,
+          focusLon,
+          focusZoom,
+          this.prefs.realistic,
+        );
+      }
+      if (this.prefs.realistic) {
+        if (this.waterAtmosphere3D?.group.visible || focusZoom >= WATER_3D_MIN_ZOOM) {
+          this.waterAtmosphere3D?.update(
+            this.elapsedSec,
+            this.effectiveTod,
+            focusLocal.x,
+            focusLocal.z,
+            focusZoom,
+          );
+        }
+        if (focusZoom >= WORLD_3D_MIN_ZOOM) {
+          if (this.prefs.landmarks) {
+            this.monuments3D?.update(
+              this.elapsedSec,
+              this.effectiveTod,
+              focusLocal.x,
+              focusLocal.z,
+              focusZoom,
+            );
+          }
+          this.districts3D?.update(
+            this.elapsedSec,
+            this.effectiveTod,
+            focusLocal.x,
+            focusLocal.z,
+            focusZoom,
+            false,
+          );
+          this.towns3D?.update(
+            this.elapsedSec,
+            this.effectiveTod,
+            false,
+            focusLocal.x,
+            focusLocal.z,
+            focusZoom,
+          );
+          if (this.map && this.liveTileDetail3D) {
+            this.liveTileDetail3D.update(
+              this.map,
+              this.effectiveTod,
+              focusLat,
+              focusLon,
+              activeZoom,
+              true,
+              this.prefs.trees,
+            );
+          }
+        }
+      }
     }
 
     this.map?.triggerRepaint();
@@ -2342,6 +2892,7 @@ export class GoaLiveEngine {
         this.smoothCamBearing = this.map?.getBearing() ?? LANDING_VIEW.bearing;
         this.smoothCamPitch = this.map?.getPitch() ?? LANDING_VIEW.pitch;
         this.smoothCamZoom = this.map?.getZoom() ?? LANDING_VIEW.zoom;
+        this.pretriggerWorldRegion(v.lat, v.lon, Math.max(this.smoothCamZoom, 14.5));
         // Ensure vehicle mode is visible if user clicked it from search
         if (!this.filters[v.mode]) {
           this.filters[v.mode] = true;
@@ -2350,6 +2901,7 @@ export class GoaLiveEngine {
       }
     } else {
       this.isFollowing = false;
+      this.map?.easeTo({ padding: { left: 0, top: 0, right: 0, bottom: 0 }, duration: 280 });
     }
 
     this.syncSelectedRouteLayer();
@@ -2426,6 +2978,7 @@ export class GoaLiveEngine {
     const map = this.map;
     if (!map) return;
     this.isFollowing = false;
+    this.pendingTargetRegion = null;
     map.fitBounds(GOA_BOUNDS, {
       padding: 52,
       pitch: this.prefs.is3D ? 42 : 0,
@@ -2440,9 +2993,11 @@ export class GoaLiveEngine {
     const map = this.map;
     if (!map) return;
     this.isFollowing = false;
+    const clampedZoom = clamp(zoom, 8.6, 19.2);
+    this.pretriggerWorldRegion(lat, lon, clampedZoom, true);
     map.flyTo({
       center: [lon, lat],
-      zoom: clamp(zoom, 8.6, 19.2),
+      zoom: clampedZoom,
       pitch: pitch !== undefined ? clamp(pitch, 0, 82) : this.prefs.is3D ? 60 : 0,
       bearing: bearing !== undefined ? bearing : map.getBearing(),
       duration: 950,
@@ -2464,7 +3019,76 @@ export class GoaLiveEngine {
   }
 
   public getSearchEntries(): SearchEntry[] {
-    return this.sim?.getSearchEntries() ?? [];
+    const simEntries = this.sim?.getSearchEntries() ?? [];
+    const byLabel = new Map<string, SearchEntry>();
+    for (const e of simEntries) {
+      byLabel.set(e.label.trim().toLowerCase(), e);
+    }
+
+    const prioritizedHubs: SearchEntry[] = [];
+    const hubEntries = this.transitHubs3D?.getHubSearchEntries() ?? [];
+    for (let i = 0; i < hubEntries.length; i++) {
+      const h = hubEntries[i];
+      const key = h.name.trim().toLowerCase();
+      const existing = byLabel.get(key);
+      if (existing) {
+        if (existing.zoom === undefined) existing.zoom = h.zoom;
+        continue;
+      }
+      const mode: TransitMode =
+        h.kind === 'airport'
+          ? 'plane'
+          : h.kind === 'rail'
+            ? 'train'
+            : h.kind === 'bus'
+              ? 'bus'
+              : 'ferry';
+      const sublabel =
+        h.kind === 'airport'
+          ? 'Airport · 3D Hub'
+          : h.kind === 'rail'
+            ? 'Railway Station · 3D Hub'
+            : h.kind === 'bus'
+              ? 'KTC Bus Terminal · 3D Hub'
+              : 'Ferry Wharf · 3D Hub';
+      const entry: SearchEntry = {
+        id: `hub3d-${i}-${key.replace(/[^a-z0-9]+/g, '-')}`,
+        kind: 'station',
+        label: h.name,
+        sublabel,
+        mode,
+        lat: h.lat,
+        lon: h.lon,
+        zoom: h.zoom,
+      };
+      prioritizedHubs.push(entry);
+      byLabel.set(key, entry);
+    }
+
+    const prioritizedPlaces: SearchEntry[] = [];
+    const placeEntries = this.heroPlaces3D?.getPlaceSearchEntries() ?? [];
+    for (let i = 0; i < placeEntries.length; i++) {
+      const p = placeEntries[i];
+      const key = p.name.trim().toLowerCase();
+      const existing = byLabel.get(key);
+      if (existing) {
+        if (existing.zoom === undefined) existing.zoom = p.zoom;
+        continue;
+      }
+      const entry: SearchEntry = {
+        id: `place3d-${i}-${key.replace(/[^a-z0-9]+/g, '-')}`,
+        kind: 'place',
+        label: p.name,
+        sublabel: 'Goa 3D Landmark',
+        lat: p.lat,
+        lon: p.lon,
+        zoom: p.zoom,
+      };
+      prioritizedPlaces.push(entry);
+      byLabel.set(key, entry);
+    }
+
+    return [...prioritizedHubs, ...prioritizedPlaces, ...simEntries];
   }
 
   public rideRandom(mode?: TransitMode): string | null {
@@ -2499,6 +3123,10 @@ export class GoaLiveEngine {
     if (this.disposed) return;
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
+    if (this.hdriDeferTimer !== null) {
+      window.clearTimeout(this.hdriDeferTimer);
+      this.hdriDeferTimer = null;
+    }
 
     this.container.removeEventListener('pointerdown', this.handlePointerDown);
     window.removeEventListener('pointermove', this.handlePointerMove);
@@ -2522,6 +3150,9 @@ export class GoaLiveEngine {
     this.selectedRing.geometry.dispose();
     this.selectedRingMat.dispose();
 
+    this.liveTileDetail3D?.dispose();
+    this.heroPlaces3D?.dispose();
+    this.transitHubs3D?.dispose();
     this.towns3D?.dispose();
     this.districts3D?.dispose();
     this.waterAtmosphere3D?.dispose();
